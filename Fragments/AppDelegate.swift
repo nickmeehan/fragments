@@ -83,9 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func registerHotKeys() {
         for hotKey in hotKeys { hotKey.unregister() }
         let bindings: [(String, () -> Void)] = [
-            (Prefs.newHotKey, { [weak self] in self?.panel.showCapture() }),
+            (Prefs.dictateStartHotKey, { [weak self] in self?.panel.showCapture() }),
             (Prefs.listHotKey, { [weak self] in self?.panel.showList() }),
-            (Prefs.quietHotKey, { [weak self] in self?.panel.showCapture(dictate: false) }),
+            (Prefs.quietStartHotKey, { [weak self] in self?.panel.showCapture(dictate: false) }),
         ]
         hotKeys = bindings.compactMap { key, action in
             KeyCombo(Prefs.string(key)).flatMap { HotKey($0, action: action) }
