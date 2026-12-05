@@ -55,7 +55,7 @@ final class ActionHost {
 
     /// Re-applies your choices after the Actions view changes them; nothing is compiled.
     func resolve() {
-        actions = ActionCatalog.resolve(found, choices: Prefs.actionChoices)
+        actions = ActionCatalog.resolve(found, choices: Prefs.actionChoices, dictation: Prefs.chosenDictation)
         onChange?(actions)
     }
 

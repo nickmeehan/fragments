@@ -69,6 +69,11 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
         manifest.flatMap { ActionType(rawValue: $0.type) }
     }
 
+    /// A dictation tool: it starts as a fragment opens rather than on a chord, and only one is on.
+    public var isDictation: Bool {
+        kind == .dictation
+    }
+
     /// The SF Symbol it's drawn with: its own, else its kind's, and a run's bolt until it has compiled.
     public var icon: String {
         manifest?.icon ?? kind?.icon ?? ActionType.run.icon
@@ -156,17 +161,23 @@ public enum ActionCatalog {
         reserved[chord] ?? actions.first { $0.id != id && $0.on && $0.chord == chord }?.name
     }
 
-    /// Bundled actions first, then yours, each in folder order; one of yours replaces a bundled action with the
-    /// same id. An earlier action that is on keeps a chord a later one also wants.
-    public static func resolve(_ found: [FoundAction], choices: [String: ActionChoice]) -> [ActionInfo] {
+    /// The dictation tool a fragment opens with until you pick another, or None.
+    public static let defaultDictation = "wispr-flow"
+
+    /// Dictation tools first, then the actions; within each, bundled ones first, then yours, in folder order. One of
+    /// yours replaces a bundled one with the same id. An earlier action that is on keeps a chord a later one also
+    /// wants. Of the dictation tools, only `dictation` is on: nil is None.
+    public static func resolve(
+        _ found: [FoundAction], choices: [String: ActionChoice], dictation: String? = defaultDictation
+    ) -> [ActionInfo] {
         let yours = Dictionary(found.filter { $0.origin == .yours }.map { ($0.id, $0) }) { first, _ in first }
         let bundled = found.filter { $0.origin == .bundled }.sorted { $0.id < $1.id }
         let ordered =
             bundled.map { yours[$0.id] ?? $0 }
             + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
         var taken = reserved
-        return ordered.map { action in
-            var info = describe(action, choice: choices[action.id] ?? ActionChoice())
+        let resolved = ordered.map { action in
+            var info = describe(action, choice: choices[action.id] ?? ActionChoice(), dictation: dictation)
             if info.on, let chord = info.chord {
                 if let owner = taken[chord] {
                     info.on = false
@@ -177,9 +188,10 @@ public enum ActionCatalog {
             }
             return info
         }
+        return resolved.filter(\.isDictation) + resolved.filter { !$0.isDictation }
     }
 
-    private static func describe(_ action: FoundAction, choice: ActionChoice) -> ActionInfo {
+    private static func describe(_ action: FoundAction, choice: ActionChoice, dictation: String?) -> ActionInfo {
         var info = ActionInfo(
             id: action.id, name: action.id, origin: action.origin, program: action.program, manifest: nil,
             isBuilding: false, chord: nil, on: false, problem: nil, settings: choice.settings ?? [:])
@@ -194,6 +206,10 @@ public enum ActionCatalog {
             info.name = manifest.name
             if let problem = problem(with: manifest) {
                 info.problem = problem
+                break
+            }
+            if info.isDictation {
+                info.on = action.id == dictation
                 break
             }
             let written = choice.chord.flatMap { $0.isEmpty ? nil : $0 } ?? manifest.chord

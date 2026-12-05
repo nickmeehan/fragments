@@ -246,7 +246,9 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Echo"].waitForExistence(timeout: 90), "Echo should compile and be listed")
-        app.typeKey("j", modifierFlags: [])  // Cowork and Rex are first, bundled; Echo is yours
+        // Wispr Flow, the dictation tool, is first; then Cowork and Rex, bundled; Echo is yours.
+        app.typeKey("j", modifierFlags: [])
+        app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
         XCTAssertTrue(app.staticTexts["off"].waitForExistence(timeout: 3), "space should turn Echo off")

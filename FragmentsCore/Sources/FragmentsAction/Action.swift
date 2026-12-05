@@ -48,6 +48,36 @@ extension LaunchAction {
     public func end(_ fragment: Fragment, in session: Session) throws {}
 }
 
+/// Starts a dictation tool as a fragment opens, so you can talk instead of type: what the tool hears lands in the
+/// fragment. It takes no chord, and ⌘, keeps one on at a time. Write one as a type with `@main`, like an action;
+/// Fragments compiles its folder and runs it as its own program.
+public protocol DictationAction {
+    /// What ⌘, shows: `Wispr Flow`.
+    static var name: String { get }
+    /// The SF Symbol drawn beside it in ⌘,. Leave it out for a microphone.
+    static var icon: String { get }
+    init()
+    /// The panel is up and its editor has focus: start listening, and return. Fragments doesn't wait for the words.
+    func start() throws
+}
+
+extension DictationAction {
+    public static var icon: String { ActionType.dictation.icon }
+
+    public static func main() {
+        ActionProgram.finish {
+            try ActionProgram.respond(
+                to: CommandLine.arguments.dropFirst().first,
+                input: { FileHandle.standardInput.readDataToEndOfFile() }, as: Self.self)
+        }
+    }
+
+    /// Opens a link without bringing its app forward, so the editor keeps focus and the tool types into it.
+    public func openInBackground(_ url: URL) throws {
+        try ActionProgram.open(url, background: true)
+    }
+}
+
 /// A key combination written the way Settings writes hotkeys: `cmd+option+return`, `cmd+r`, `cmd+1`.
 /// Fragments checks it when it loads the action, so a typo shows up in its Actions view rather than here.
 public struct Chord: Equatable, Sendable, ExpressibleByStringLiteral {
@@ -60,14 +90,16 @@ public struct Chord: Equatable, Sendable, ExpressibleByStringLiteral {
 
 /// The interaction types, as the manifest names them.
 public enum ActionType: String, Codable, Sendable {
-    case open, run, launch
+    case open, run, launch, dictation
 
-    /// The icon of an action of this kind that names none: out of the app, done in a flash, or back to it with ↩.
+    /// The icon of an action of this kind that names none: out of the app, done in a flash, back to it with ↩, or
+    /// listening.
     public var icon: String {
         switch self {
         case .open: "arrow.up.forward.app"
         case .run: "bolt"
         case .launch: "arrow.uturn.backward.square"
+        case .dictation: "mic"
         }
     }
 }

@@ -5,6 +5,7 @@ import Testing
 @testable import FragmentsAction
 @testable import FragmentsCore
 @testable import Rex
+@testable import WisprFlow
 
 /// An action with one setting of every kind, the way someone would write it in ~/.fragments/actions.
 private struct Remind: RunAction {
@@ -61,6 +62,49 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
     return try ActionProgram.respond(
         to: "titles", input: { data }, as: Ticket.self, type: .launch, titles: ActionProgram.titles,
         perform: ActionProgram.launch)
+}
+
+/// A dictation tool with a setting, the way someone would write one. `start` throws what it saw, so a test can read it.
+private struct Listen: DictationAction {
+    static let name = "Listen"
+
+    struct Started: Error, Equatable {
+        let language: String
+    }
+
+    @Setting("Language", choices: ["en", "fr"]) var language = "en"
+
+    func start() throws { throw Started(language: language) }
+}
+
+@Suite struct DictationProgramTests {
+    @Test func theManifestHasNoChordAndAMicrophone() {
+        let manifest = ActionProgram.manifest(of: Listen.self)
+        #expect(manifest.type == "dictation")
+        #expect(manifest.chord == "")
+        #expect(manifest.icon == "mic")
+        #expect(manifest.settings.map(\.key) == ["language"])
+    }
+
+    @Test func startGetsTheSettingsYouChanged() throws {
+        let input = try ActionWire.encoder.encode(DictationInput(settings: ["language": "fr"]))
+        #expect(throws: Listen.Started(language: "fr")) {
+            try ActionProgram.respond(to: "start", input: { input }, as: Listen.self)
+        }
+    }
+
+    @Test func aDictationToolOnlyStarts() {
+        #expect(throws: (any Error).self) {
+            try ActionProgram.respond(to: "attach", input: { Data() }, as: Listen.self)
+        }
+    }
+
+    @Test func wisprFlowStartsHandsFree() {
+        #expect(
+            ActionProgram.manifest(of: WisprFlow.self)
+                == Manifest(name: "Wispr Flow", chord: "", type: "dictation", icon: "mic"))
+        #expect(WisprFlow.link.absoluteString == "wispr-flow://start-hands-free")
+    }
 }
 
 @Suite struct ActionProgramTests {
@@ -555,6 +599,20 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.map(\.id) == ["cowork", "draft", "rex", "remind"])
         #expect(actions.map(\.on) == [true, false, true, true])
         #expect(actions.allSatisfy { $0.problem == nil })
+    }
+
+    @Test func dictationToolsListFirstWithOnlyTheChosenOneOn() {
+        let tools = [
+            found("cowork", .bundled, chord: "cmd+option+return"),
+            found("wispr-flow", .bundled, chord: "", type: "dictation"), found("murmur", chord: "", type: "dictation"),
+        ]
+        let actions = ActionCatalog.resolve(tools, choices: [:])
+        #expect(actions.map(\.id) == ["wispr-flow", "murmur", "cowork"])
+        #expect(actions.map(\.on) == [true, false, true])
+        #expect(actions.allSatisfy { $0.problem == nil })
+        #expect(actions.map(\.chord) == [nil, nil, KeyCombo("cmd+option+return")])
+        #expect(ActionCatalog.resolve(tools, choices: [:], dictation: "murmur").map(\.on) == [false, true, true])
+        #expect(ActionCatalog.resolve(tools, choices: [:], dictation: nil).map(\.on) == [false, false, true])
     }
 
     @Test func yoursReplacesTheBundledActionWithItsId() {

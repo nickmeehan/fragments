@@ -37,6 +37,8 @@ public final class AppModel {
         case end(ActionRun)
         /// Store one edit to an action's choices in the `actions` preference.
         case choose(String, ActionChoice.Change)
+        /// Store the dictation tool a fragment opens with; nil is None.
+        case chooseDictation(String?)
         /// Show the folder your actions live in.
         case revealActions
         /// Download the update and put it in place of this app, then relaunch. `installFailed` says when it can't.
@@ -104,7 +106,7 @@ public final class AppModel {
 
     /// The footer with only the first `actionLimit` actions, for when they don't all fit; ⌘K lists the rest.
     public func captureHints(actionLimit: Int?) -> [String] {
-        let hints = actions.filter(\.on).map(\.hint)
+        let hints = actions.filter { $0.on && !$0.isDictation }.map(\.hint)
         return ["⌘↩ keep"] + hints.prefix(actionLimit ?? hints.count) + ["⌘K all", "esc discard"]
     }
 
@@ -455,9 +457,11 @@ public final class AppModel {
             case "o": return .revealActions
             case " ":
                 guard let action = selectedAction, action.manifest != nil else { break }
+                // One dictation tool at a time: turning one on turns off the one that was.
+                if action.isDictation { return .chooseDictation(action.on ? nil : action.id) }
                 return .choose(action.id, .on(!action.on))
             case "r":
-                guard selectedAction?.manifest != nil else { break }
+                guard let action = selectedAction, action.manifest != nil, !action.isDictation else { break }
                 isRecording = true
                 recordingProblem = nil
             default: break

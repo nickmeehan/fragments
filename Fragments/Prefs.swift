@@ -8,6 +8,8 @@ enum Prefs {
     static let newHotKey = "newHotKey"
     static let listHotKey = "listHotKey"
     static let dictation = "dictation"
+    /// The dictation tool a fragment opens with, by id; "" is None. Picked in ⌘,.
+    static let dictationTool = "dictationTool"
     /// What you chose per action in ⌘, Actions, as JSON: `{"remind": {"on": true}}`.
     static let actions = "actions"
     /// The newest version a notification has told you about, so each is announced once.
@@ -47,6 +49,29 @@ enum Prefs {
     @MainActor static var actionChoices: [String: ActionChoice] {
         let json = choicesInMemory ?? string(actions)
         return (try? ActionWire.decoder.decode([String: ActionChoice].self, from: Data(json.utf8))) ?? [:]
+    }
+
+    /// Like `choicesInMemory`: UI tests and renders start from the default tool and never store their pick.
+    @MainActor private static var dictationInMemory: String? =
+        ProcessInfo.processInfo.environment["FRAGMENTS_CHOICES_IN_MEMORY"] == nil ? nil : ActionCatalog.defaultDictation
+
+    /// The dictation tool a fragment opens with, or nil for None. Until you pick one in ⌘,, the old Settings switch
+    /// decides: off is None, on is the default tool.
+    @MainActor static var chosenDictation: String? {
+        let id =
+            dictationInMemory ?? UserDefaults.standard.string(forKey: dictationTool)
+            ?? (UserDefaults.standard.bool(forKey: dictation) ? ActionCatalog.defaultDictation : "")
+        return id.isEmpty ? nil : id
+    }
+
+    /// Stores the pick from ⌘,; ActionHost re-resolves on the defaults change.
+    @MainActor static func chooseDictation(_ id: String?) {
+        guard dictationInMemory == nil else {
+            dictationInMemory = id ?? ""
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: nil)
+            return
+        }
+        UserDefaults.standard.set(id ?? "", forKey: dictationTool)
     }
 
     /// Changes one action's choices and stores them; ActionHost re-resolves on the defaults change.

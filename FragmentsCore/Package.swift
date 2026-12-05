@@ -13,6 +13,8 @@ let package = Package(
         // The bundled actions, one folder each, exactly as a folder of yours in ~/.fragments/actions looks.
         .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions/cowork"),
         .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions/rex"),
-        .testTarget(name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex"]),
+        .executableTarget(name: "WisprFlow", dependencies: ["FragmentsAction"], path: "Actions/wispr-flow"),
+        .testTarget(
+            name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex", "WisprFlow"]),
     ]
 )
