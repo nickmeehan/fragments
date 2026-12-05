@@ -196,6 +196,29 @@ private func temporaryStore() -> FragmentStore {
         return model
     }
 
+    @Test func spacePicksOneDictationToolWhichTakesNoChord() {
+        let model = makeModel()
+        model.actions = ActionCatalog.resolve(
+            [
+                FoundAction(
+                    id: "wispr-flow", origin: .bundled, program: URL(filePath: "/cache/bundled/wispr-flow/action"),
+                    build: .built(Manifest(name: "Wispr Flow", chord: "", type: "dictation"))),
+                FoundAction(
+                    id: "murmur", origin: .yours, program: URL(filePath: "/cache/yours/murmur/action"),
+                    build: .built(Manifest(name: "Murmur", chord: "", type: "dictation"))),
+            ],
+            choices: [:])
+        model.beginCapture()
+        #expect(model.captureHints == ["⌘↩ keep", "⌘K all", "esc discard"])  // dictation isn't sent with a chord
+        model.showList()
+        _ = model.handle(.command(AppModel.actionsChord))
+        #expect(model.handle(.char(" ", [])) == .chooseDictation(nil))  // Wispr Flow is on: space turns it off
+        _ = model.handle(.down)
+        #expect(model.handle(.char(" ", [])) == .chooseDictation("murmur"))
+        _ = model.handle(.char("r", []))
+        #expect(!model.isRecording)
+    }
+
     @Test func keepSavesAndCloses() throws {
         let model = makeModel()
         model.draft = "  remember the milk \n"

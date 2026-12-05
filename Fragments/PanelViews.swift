@@ -47,7 +47,7 @@ struct CaptureView: View {
             Editor(text: $model.draft, focused: $focused)
             // When the actions don't fit on one line the last ones drop off; ⌘K lists them all.
             ViewThatFits(in: .horizontal) {
-                ForEach((0...model.actions.filter(\.on).count).reversed(), id: \.self) { limit in
+                ForEach((0...model.actions.filter { $0.on && !$0.isDictation }.count).reversed(), id: \.self) { limit in
                     Footer(model.captureHints(actionLimit: limit))
                 }
             }
@@ -249,14 +249,14 @@ private struct FilterField: View {
     }
 }
 
-/// ⌘, in the fragments list: every action, on or off, bundled or yours.
+/// ⌘, in the fragments list: the dictation tools, one of them on, then every action, on or off, bundled or yours.
 struct ActionsView: View {
     var model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Actions").font(.headline).padding(.horizontal, 8)
             if model.actions.isEmpty {
+                Heading(title: "Actions")
                 Spacer()
                 Text("No actions yet. Press o to open the folder yours go in.")
                     .foregroundStyle(.secondary)
@@ -264,9 +264,10 @@ struct ActionsView: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 2) {
+                    VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(model.actions.enumerated()), id: \.element.id) { index, action in
                             let selected = index == model.actionSelection
+                            if let heading = heading(before: index) { heading.padding(.top, index == 0 ? 0 : 12) }
                             LineRow(
                                 name: action.name, icon: action.icon, on: action.on,
                                 subtitle: action.origin == .bundled ? "Bundled" : "Yours", selected: selected
@@ -286,13 +287,23 @@ struct ActionsView: View {
         .padding(16)
     }
 
+    /// Dictation tools list first (`ActionCatalog.resolve`), so each kind's heading goes before its first row.
+    private func heading(before index: Int) -> Heading? {
+        let action = model.actions[index]
+        guard index == 0 || model.actions[index - 1].isDictation != action.isDictation else { return nil }
+        return action.isDictation
+            ? Heading(title: "Dictation", note: "starts as a fragment opens · one at a time")
+            : Heading(title: "Actions", note: "a chord sends the fragment")
+    }
+
     private var footer: [String] {
         guard let action = model.selectedAction else { return ["o open folder", "esc back"] }
         if model.isRecording { return ["press the new chord", "esc keeps \(action.chord?.symbols ?? "none")"] }
-        return [
-            "j/k move", "space on/off", "r rebind", action.manifest == nil ? "↩ why" : "↩ settings", "o open folder",
-            "esc back",
-        ]
+        let enter = action.manifest == nil ? "↩ why" : "↩ settings"
+        if action.isDictation {
+            return ["j/k move", action.on ? "space off" : "space use", enter, "o open folder", "esc back"]
+        }
+        return ["j/k move", "space on/off", "r rebind", enter, "o open folder", "esc back"]
     }
 
     @ViewBuilder
@@ -312,6 +323,21 @@ struct ActionsView: View {
             Text(action.on ? "on" : "off").font(.caption).foregroundStyle(.secondary)
                 .frame(width: 24, alignment: .trailing)
         }
+    }
+}
+
+/// A section's title in ⌘,, with what sets its rows apart.
+private struct Heading: View {
+    let title: String
+    var note: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.headline)
+            if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
     }
 }
 

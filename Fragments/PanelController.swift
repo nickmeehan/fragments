@@ -122,6 +122,8 @@ final class PanelController {
             ActionHost.shared.start(run) { _ in }
         case .choose(let id, let change):
             Prefs.updateChoice(for: id) { $0.apply(change) }  // ActionHost re-resolves on the defaults change
+        case .chooseDictation(let id):
+            Prefs.chooseDictation(id)
         case .revealActions:
             ActionHost.shared.revealYours()
         case .install(let update):

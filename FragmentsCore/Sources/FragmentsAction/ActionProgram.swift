@@ -48,6 +48,16 @@ public struct ActionInput: Codable, Equatable, Sendable {
     }
 }
 
+/// What Fragments sends on stdin when a fragment opens with dictation (`<program> start`): there's no fragment yet.
+public struct DictationInput: Codable, Equatable, Sendable {
+    /// Only the values you changed; every other setting keeps the default the tool declares.
+    public var settings: [String: String]
+
+    public init(settings: [String: String] = [:]) {
+        self.settings = settings
+    }
+}
+
 /// What a launch action prints after `start` and `attach`: the session Fragments keeps so ↩ can come back to it.
 public struct LaunchResult: Codable, Equatable, Sendable {
     public var session: Session
@@ -134,6 +144,27 @@ enum ActionProgram {
         return try perform(action, verb, request.fragment)
     }
 
+    /// A dictation tool has no chord, so its manifest's is empty.
+    static func manifest<D: DictationAction>(of tool: D.Type) -> Manifest {
+        Manifest(
+            name: D.name, chord: "", type: ActionType.dictation.rawValue, icon: D.icon,
+            settings: Settings.specs(of: D()))
+    }
+
+    /// A dictation tool's one verb, `start`, with its settings on stdin. Pure apart from `start`, like the actions'.
+    static func respond<D: DictationAction>(to verb: String?, input: () -> Data, as tool: D.Type) throws -> Data? {
+        if verb == "manifest" { return try ActionWire.encoder.encode(manifest(of: D.self)) }
+        guard verb == ActionVerb.start.rawValue else {
+            throw Failure(
+                description: "usage: \(CommandLine.arguments.first ?? "dictation") manifest | start < input.json")
+        }
+        let request = try read(DictationInput.self, from: input())
+        let tool = D()
+        Settings.fill(tool, from: request.settings)
+        try tool.start()
+        return nil
+    }
+
     private static func read<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try ActionWire.decoder.decode(T.self, from: data)
@@ -167,12 +198,18 @@ enum ActionProgram {
         _ action: A.Type, type: ActionType, titles: ((A, [Fragment]) throws -> Data)? = nil,
         perform: (A, ActionVerb, Fragment) throws -> Data?
     ) {
-        do {
-            let output = try respond(
+        finish {
+            try respond(
                 to: CommandLine.arguments.dropFirst().first,
                 input: { FileHandle.standardInput.readDataToEndOfFile() }, as: A.self, type: type, titles: titles,
                 perform: perform)
-            if let output { FileHandle.standardOutput.write(output) }
+        }
+    }
+
+    /// Prints what `answer` returns and exits 0, or prints why it threw and exits 1.
+    static func finish(_ answer: () throws -> Data?) -> Never {
+        do {
+            if let output = try answer() { FileHandle.standardOutput.write(output) }
             exit(0)
         } catch {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
@@ -180,11 +217,11 @@ enum ActionProgram {
         }
     }
 
-    /// Hands a link to the app that answers its scheme.
-    static func open(_ url: URL) throws {
+    /// Hands a link to the app that answers its scheme; `background` leaves that app behind the one in front.
+    static func open(_ url: URL, background: Bool = false) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/open")
-        process.arguments = [url.absoluteString]
+        process.arguments = (background ? ["-g"] : []) + [url.absoluteString]
         let errors = Pipe()
         process.standardError = errors
         try process.run()
