@@ -9,7 +9,7 @@ struct FragmentsApp: App {
         MenuBarExtra("Fragments", image: "MenuBarGlyph") {
             UpdateItem { delegate.panel.showUpdate($0) }
             Button("New Fragment") { delegate.panel.showCapture() }
-            QuietItem { delegate.panel.showCapture(dictate: false) }
+            Button("New Fragment Without Dictation") { delegate.panel.showCapture(dictate: false) }
             Button("Fragments…") { delegate.panel.showList() }
             Divider()
             SettingsLink()
@@ -19,16 +19,6 @@ struct FragmentsApp: App {
         Settings {
             SettingsView()
         }
-    }
-}
-
-/// "New Fragment" without dictation, offered only while dictation is on; otherwise the two would be the same.
-private struct QuietItem: View {
-    @AppStorage(Prefs.dictation) private var dictation = true
-    let open: () -> Void
-
-    var body: some View {
-        if dictation { Button("New Fragment Without Dictation") { open() } }
     }
 }
 
