@@ -78,6 +78,17 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var didNotCompile: Bool {
         manifest == nil && !isBuilding && problem != nil
     }
+
+    /// The app to bring to the front once `verb` has run: a launch's app after ↩ in the list (attach) every time,
+    /// and after its chord (start) only when it starts in front. Nil when it names no app, and for any other verb.
+    public func appToFront(after verb: ActionVerb) -> String? {
+        guard kind == .launch, let manifest, let app = manifest.app else { return nil }
+        switch verb {
+        case .attach: return app
+        case .start: return manifest.startsInFront == true ? app : nil
+        case .retitle, .titles, .end: return nil
+        }
+    }
 }
 
 extension ActionChoice {
@@ -114,15 +125,20 @@ public struct ActionRun: Equatable, Sendable {
     public var input: ActionInput
     /// A launch's start and attach print the session to keep; the shell reads it and hands it to `AppModel.started`.
     public var returnsSession: Bool
+    /// The app the shell brings to the front once the run has worked (`ActionInfo.appToFront`); nil leaves every
+    /// window where it is.
+    public var appToFront: String?
 
     public init(
-        name: String, program: URL, verb: ActionVerb = .start, input: ActionInput, returnsSession: Bool = false
+        name: String, program: URL, verb: ActionVerb = .start, input: ActionInput, returnsSession: Bool = false,
+        appToFront: String? = nil
     ) {
         self.name = name
         self.program = program
         self.verb = verb
         self.input = input
         self.returnsSession = returnsSession
+        self.appToFront = appToFront
     }
 }
 

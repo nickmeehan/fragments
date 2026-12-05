@@ -61,7 +61,7 @@ final class ActionHost {
 
     /// Runs the action's program on a saved fragment, or on one `end` says is in the Trash. The fragment is already
     /// saved or trashed, so a failure only costs the hand-off, and the alert says why. A launch's start hands its
-    /// session to `started`.
+    /// session to `started`. Once it has worked, the run's app comes to the front.
     func start(_ run: ActionRun, started: @escaping @MainActor @Sendable (Session) -> Void) {
         Task.detached(priority: .userInitiated) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
@@ -74,14 +74,24 @@ final class ActionHost {
                 await ActionHost.fail(message, result.output)
                 return
             }
-            guard run.returnsSession else { return }
-            guard let session = ActionBuild.session(in: result.output) else {
-                await ActionHost.fail(
-                    "\(run.name) started, but didn't say what, so ↩ in the list can't come back to it.", result.output)
-                return
+            if run.returnsSession {
+                guard let session = ActionBuild.session(in: result.output) else {
+                    await ActionHost.fail(
+                        "\(run.name) started, but didn't say what, so ↩ in the list can't come back to it.",
+                        result.output)
+                    return
+                }
+                await started(session)
             }
-            await started(session)
+            if let app = run.appToFront { ActionHost.bringForward(app) }
         }
+    }
+
+    /// Puts an app in front of every other window with `open -b`, which launches it if it isn't running.
+    /// `FRAGMENTS_OPEN` names a shell script to run in place of `open`, so UI tests never move a real app.
+    nonisolated private static func bringForward(_ app: String) {
+        let open = ProcessInfo.processInfo.environment["FRAGMENTS_OPEN"].map { ["/bin/sh", $0] } ?? ["/usr/bin/open"]
+        Shell.run(open + ["-b", app])
     }
 
     /// Asks a launch action what its sessions are called now; `adopt` gets the answer. Quiet when it fails: the list

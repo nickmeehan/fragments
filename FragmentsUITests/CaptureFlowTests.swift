@@ -18,6 +18,8 @@ final class CaptureFlowTests: XCTestCase {
         app.launchEnvironment["FRAGMENTS_CHOICES_IN_MEMORY"] = "1"
         // Rex runs the stand-in `addFakeRex` writes, never the real one: no test starts a real session or Claude.
         app.launchEnvironment["FRAGMENTS_REX"] = folder.appending(path: "rex").path
+        // Bringing an app to the front runs the stand-in `addFakeRex` writes, never `open`: no test moves a real app.
+        app.launchEnvironment["FRAGMENTS_OPEN"] = folder.appending(path: "open").path
         // `-key value` pairs land in UserDefaults' argument domain, overriding Settings for this launch.
         app.launchArguments = arguments + defaults.flatMap { ["-\($0.key)", $0.value] }
         app.launch()
@@ -99,7 +101,8 @@ final class CaptureFlowTests: XCTestCase {
     }
 
     /// A stand-in for `rex` that logs each call to `rex.log` and answers like Rex: a new session, a live one for
-    /// `session inspect`, the file `sessions` for `session ls`, one connected app, and a select that works.
+    /// `session inspect`, the file `sessions` for `session ls`, one connected app, and a select that works. And one
+    /// for `open`, which logs to `open.log` what Fragments asked to bring to the front.
     private func addFakeRex() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fake = folder.appending(path: "rex")
@@ -113,11 +116,14 @@ final class CaptureFlowTests: XCTestCase {
             "connection_state": "connected"}]}' ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
+        try """
+        printf '%s\\n' "$*" >> '\(folder.path)/open.log'
+        """.write(to: folder.appending(path: "open"), atomically: true, encoding: .utf8)
     }
 
     /// Rex is the bundled launch action on ⌘⇧↩. Its settings start from the old Settings → Claude Code values, which
-    /// the launch arguments set; the session it starts is kept, ↩ in the list shows it again, t names it, and a name
-    /// changed in Rex comes back as the title.
+    /// the launch arguments set; the session it starts is kept, ↩ in the list shows it again and brings Rex to the
+    /// front (the chord doesn't), t names it, and a name changed in Rex comes back as the title.
     func testRexStartsASessionAndComesBackToIt() throws {
         try addFakeRex()
         var app = launch(defaults: ["projectFolder": folder.path, "effort": "high"])
@@ -148,6 +154,10 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(waitForFile("rex.log", containing: "session_id=session:alive"), "↩ should show the session")
         XCTAssertTrue(
             waitForFile(file, containing: "session: session:alive\n"), "attach hands back the session it showed")
+        XCTAssertTrue(waitForFile("open.log", containing: "-b com.superlogical.rex\n"), "↩ should bring Rex forward")
+        XCTAssertEqual(
+            try String(contentsOf: folder.appending(path: "open.log"), encoding: .utf8), "-b com.superlogical.rex\n",
+            "only ↩ brings Rex forward, not ⌘⇧↩")
 
         app = launch(arguments: ["--list"])
         XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))

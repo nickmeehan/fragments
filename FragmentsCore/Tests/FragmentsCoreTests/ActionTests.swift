@@ -133,6 +133,17 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
     }
 
     /// Attach gets the session and prints the one to keep in its place.
+    /// A launch that declares neither has no app for Fragments to bring forward, and starts in the background. Only a
+    /// launch says anything about either.
+    @Test func aLaunchNamesNoAppAndStartsBehindUnlessItSaysSo() {
+        let ticket = ActionProgram.manifest(of: Ticket.self, type: .launch)
+        #expect(ticket.app == nil)
+        #expect(ticket.startsInFront == false)
+        let remind = ActionProgram.manifest(of: Remind.self, type: .run)
+        #expect(remind.app == nil)
+        #expect(remind.startsInFront == nil)
+    }
+
     @Test func attachGetsTheSessionBackAndPrintsTheOneToKeep() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -217,7 +228,8 @@ private func bytes(_ parts: String...) -> Data {
             manifest
                 == Manifest(
                     name: "Cowork", chord: "cmd+option+return", type: "launch",
-                    icon: "bubble.left.and.text.bubble.right"))
+                    icon: "bubble.left.and.text.bubble.right", app: "com.anthropic.claudefordesktop",
+                    startsInFront: true))
     }
 
     @Test func theDraftLinkCarriesTheThoughtFullyEscaped() throws {
@@ -272,7 +284,7 @@ private func bytes(_ parts: String...) -> Data {
     }
 }
 
-/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs each link, and a stand-in cache
+/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs what it was asked, and a stand-in cache
 /// (`FRAGMENTS_CLAUDE_CACHE`). Serial, because both are named in the process environment.
 @Suite(.serialized) struct CoworkLaunchTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "cowork-test-\(UUID())")
@@ -284,16 +296,17 @@ private func bytes(_ parts: String...) -> Data {
     private func cowork(cache: [String: Data] = [:]) throws -> Cowork {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let standIn = folder.appending(path: "open")
-        try "printf '%s\\n' \"$1\" >> '\(folder.path)/log'".write(to: standIn, atomically: true, encoding: .utf8)
+        try "printf '%s\\n' \"$*\" >> '\(folder.path)/log'".write(to: standIn, atomically: true, encoding: .utf8)
         setenv("FRAGMENTS_OPEN", standIn.path, 1)
         setenv("FRAGMENTS_CLAUDE_CACHE", try claudeCache(cache).path, 1)
         return Cowork()
     }
 
+    /// In the background (`-g`): Fragments brings Claude to the front, because Cowork starts in front.
     @Test func startOpensADraftAndKeepsTheSessionAsOne() throws {
         let session = try cowork().start(sample)
         #expect(session == Session(id: "draft"))
-        #expect(opened == ["claude://cowork/new?q=buy%20stamps"])
+        #expect(opened == ["-g claude://cowork/new?q=buy%20stamps"])
     }
 
     /// Sent since: found by its opening words, opened, and handed back to be kept.
@@ -301,21 +314,21 @@ private func bytes(_ parts: String...) -> Data {
         let cowork = try cowork(cache: ["log": bytes("\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAS\u{4}", "buy stamps")])
         let kept = try cowork.attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "cse_01AAAAAAAAAAAAAAAAAAAAAA"))
-        #expect(opened == ["claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
+        #expect(opened == ["-g claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
     }
 
     /// A known task opens straight away, with no look in the cache.
     @Test func attachOpensAKnownTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(kept == Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
-        #expect(opened == ["claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
+        #expect(opened == ["-g claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
     }
 
     /// Never sent, or no longer cached: the thought opens as a draft again, and stays one.
     @Test func attachOpensTheDraftAgainWhenClaudeHasNoTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "draft"))
-        #expect(opened == ["claude://cowork/new?q=buy%20stamps"])
+        #expect(opened == ["-g claude://cowork/new?q=buy%20stamps"])
     }
 }
 
@@ -354,6 +367,8 @@ private func bytes(_ parts: String...) -> Data {
         #expect(manifest.name == "Rex")
         #expect(manifest.chord == "cmd+shift+return")
         #expect(manifest.icon == "terminal")
+        #expect(manifest.app == "com.superlogical.rex")
+        #expect(manifest.startsInFront == false)
         #expect(manifest.settings.map(\.key) == ["folder", "model", "effort", "permissionMode"])
         #expect(manifest.settings[0].kind == .folder)
         #expect(manifest.settings[0].defaultValue == "~")
@@ -429,7 +444,7 @@ private func bytes(_ parts: String...) -> Data {
         #expect(kept == Session(id: "session:new", folder: folder.path, resume: "sid"))
     }
 
-    /// The session it opened is open whether or not Rex will show it, so the fragment keeps it and Rex comes forward.
+    /// The session it opened is open whether or not Rex will show it, so the fragment keeps it.
     @Test func aSessionOpenedAgainIsKeptWhenRexWontShowIt() throws {
         let kept = try rex("select-fails").attach(sample, to: Session(id: "session:gone", resume: "sid"))
         #expect(kept.id == "session:new")
@@ -656,6 +671,38 @@ private func bytes(_ parts: String...) -> Data {
             Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0.icon) })
                 == ["rex": "terminal", "ticket": "arrow.uturn.backward.square", "new": "bolt"])
         #expect(ActionProgram.manifest(of: Ticket.self, type: .launch).icon == "arrow.uturn.backward.square")
+    }
+
+    /// ↩ brings a launch's app forward every time; its chord only when it starts in front. Nothing else moves a
+    /// window, and neither does an action that names no app (one from before apps were named).
+    @Test func aLaunchsAppComesForwardOnAttachAndOnStartOnlyWhenItSaysSo() {
+        func launch(_ id: String, app: String?, startsInFront: Bool?) -> FoundAction {
+            FoundAction(
+                id: id, origin: .yours, program: URL(filePath: "/cache/yours/\(id)/action"),
+                build: .built(
+                    Manifest(
+                        name: id, chord: "cmd+\(id.prefix(1))", type: "launch", app: app,
+                        startsInFront: startsInFront)))
+        }
+        let actions = ActionCatalog.resolve(
+            [
+                launch("behind", app: "com.example.behind", startsInFront: false),
+                launch("front", app: "com.example.front", startsInFront: true),
+                launch("old", app: nil, startsInFront: nil),
+                FoundAction(
+                    id: "run", origin: .yours, program: URL(filePath: "/cache/yours/run/action"),
+                    build: .built(Manifest(name: "Run", chord: "cmd+r", type: "run", app: "com.example.run"))),
+            ],
+            choices: [:])
+        let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0) })
+        let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end]
+        #expect(verbs.map { byID["behind"]?.appToFront(after: $0) } == [nil, "com.example.behind", nil, nil, nil])
+        #expect(
+            verbs.map { byID["front"]?.appToFront(after: $0) } == [
+                "com.example.front", "com.example.front", nil, nil, nil,
+            ])
+        #expect(verbs.allSatisfy { byID["old"]?.appToFront(after: $0) == nil })
+        #expect(verbs.allSatisfy { byID["run"]?.appToFront(after: $0) == nil })
     }
 
     /// The Actions view records a new chord only when nobody else has it.

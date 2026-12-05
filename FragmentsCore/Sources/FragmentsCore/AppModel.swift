@@ -297,7 +297,9 @@ public final class AppModel {
         guard let fragment = commit(action: action.id) else { return .close }
         let input = ActionInput(fragment: fragment, settings: action.settings)
         return .start(
-            ActionRun(name: action.name, program: action.program, input: input, returnsSession: action.kind == .launch))
+            ActionRun(
+                name: action.name, program: action.program, input: input, returnsSession: action.kind == .launch,
+                appToFront: action.appToFront(after: .start)))
     }
 
     // MARK: List and detail
@@ -407,7 +409,8 @@ public final class AppModel {
         else { return nil }
         let input = ActionInput(fragment: fragment, settings: action.settings)
         return ActionRun(
-            name: action.name, program: action.program, verb: verb, input: input, returnsSession: verb == .attach)
+            name: action.name, program: action.program, verb: verb, input: input, returnsSession: verb == .attach,
+            appToFront: action.appToFront(after: verb))
     }
 
     /// Moves the selected fragment to the Trash. A launched one's action hears about it, so Rex can stop the session;

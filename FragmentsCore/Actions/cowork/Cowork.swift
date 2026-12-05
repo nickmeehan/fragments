@@ -10,6 +10,9 @@ struct Cowork: LaunchAction {
     static let name = "Cowork"
     static let chord: Chord = "cmd+option+return"
     static let icon = "bubble.left.and.text.bubble.right"
+    static let app = "com.anthropic.claudefordesktop"
+    /// The draft waits in the composer until you send it, so the chord brings Claude to the front too.
+    static let startsInFront = true
 
     /// A task gets its id only when you send it, so the session starts as a draft and the first ↩ finds the id.
     func start(_ fragment: Fragment) throws -> Session {
@@ -119,16 +122,16 @@ extension Cowork {
         (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
     }
 
-    /// Hands a link to the Claude app. `FRAGMENTS_OPEN` names a shell script to run in place of `open`, so tests never
-    /// reach Claude.
+    /// Hands a link to the Claude app in the background (`open -g`): Fragments brings Claude to the front, from `app`.
+    /// `FRAGMENTS_OPEN` names a shell script to run in place of `open`, so tests never reach Claude.
     static func open(_ url: URL) throws {
         let process = Process()
         if let standIn = ProcessInfo.processInfo.environment["FRAGMENTS_OPEN"] {
             process.executableURL = URL(filePath: "/bin/sh")
-            process.arguments = [standIn, url.absoluteString]
+            process.arguments = [standIn, "-g", url.absoluteString]
         } else {
             process.executableURL = URL(filePath: "/usr/bin/open")
-            process.arguments = [url.absoluteString]
+            process.arguments = ["-g", url.absoluteString]
         }
         let errors = Pipe()
         process.standardError = errors
