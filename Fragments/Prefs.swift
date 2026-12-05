@@ -7,6 +7,7 @@ enum Prefs {
     static let fragmentsDir = "fragmentsDir"
     static let newHotKey = "newHotKey"
     static let listHotKey = "listHotKey"
+    static let quietHotKey = "quietHotKey"
     static let dictation = "dictation"
     /// What you chose per action in ⌘, Actions, as JSON: `{"remind": {"on": true}}`.
     static let actions = "actions"
@@ -17,11 +18,14 @@ enum Prefs {
         static let fragmentsDir = "~/.fragments"
         static let newHotKey = "option+space"
         static let listHotKey = "option+shift+space"
+        /// Opens capture without dictation. macOS gives it to "Select next source in Input menu" when that is on.
+        static let quietHotKey = "control+option+space"
     }
 
     static func register() {
         UserDefaults.standard.register(defaults: [
             fragmentsDir: Default.fragmentsDir, newHotKey: Default.newHotKey, listHotKey: Default.listHotKey,
+            quietHotKey: Default.quietHotKey,
             dictation: true, actions: "{}",
         ])
     }

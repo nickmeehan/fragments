@@ -49,10 +49,11 @@ final class PanelController {
         }
     }
 
-    func showCapture(text: String = "") {
+    /// `dictate: false` for the quiet hotkey: in a meeting, or while Wispr Flow is already listening for something else.
+    func showCapture(text: String = "", dictate: Bool = true) {
         model.beginCapture(text: text)
         show()
-        startDictationSoon()
+        if dictate { startDictationSoon() }
         ActionHost.shared.refresh()  // picks up an action folder saved since the last capture
     }
 
