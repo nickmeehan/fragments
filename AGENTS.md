@@ -11,22 +11,26 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   compile), `LoginShell` (how the app runs a program with the user's PATH), `KeyCombo`. Everything here runs under
   `swift test` in seconds. Put logic here first.
 - `FragmentsCore/Sources/FragmentsAction/` — what every action imports: `Fragment`, `Session`, the
-  `OpenAction`/`RunAction`/`LaunchAction` protocols, `@Setting`, the JSON both sides speak. Foundation only: the app
+  `OpenAction`/`RunAction`/`LaunchAction` protocols and `DictationTool`, `@Setting`, the JSON both sides speak. Foundation only: the app
   ships it as source and compiles it with the user's `swiftc`, so it must build on its own. Changing it changes a
   public interface (`Manifest.protocol`).
 - `FragmentsCore/Actions/<id>/` — the bundled actions (Cowork, which hands the thought to a Claude Cowork task and
   opens that task again; Rex, which starts Claude Code in a Rex session), shaped exactly like a user's
   `~/.fragments/actions/<id>/`. The app compiles both kinds the same way (`ActionBuild`, `Fragments/ActionHost`).
+- `FragmentsCore/Dictation/<id>/` — the bundled dictation tools (Wispr Flow), shaped like a user's
+  `~/.fragments/dictation/<id>/`: started as a fragment opens, not on a chord. Kept apart from the actions; the folder
+  says which a program is.
 - `Fragments/` — the app shell: hotkeys (Carbon), the floating panel, SwiftUI views, Settings,
   Wispr Flow trigger, process execution. Thin; it maps events into Core and performs Core's Commands.
 - `FragmentsUITests/` — XCUITests that press real keys in the built app (`bin/ci --ui`).
 - `fixtures/` — the fragments and actions `bin/renders` draws: a note, a titled Rex launch, a Cowork hand-off, a long
-  one; an action with a setting of each kind, and one that doesn't compile; `releases.json`, GitHub's list of releases
+  one; an action with a setting of each kind, and one that doesn't compile; a dictation tool; `releases.json`, GitHub's list of releases
   for the update view.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/<id>/*.swift` are the
-  user's actions, compiled into `~/Library/Caches/Fragments/actions/`. Override with `FRAGMENTS_DIR` (tests do),
+  user's actions, compiled into `~/Library/Caches/Fragments/actions/`, and `~/.fragments/dictation/<id>/*.swift` their
+  dictation tools, into `~/Library/Caches/Fragments/dictation/`. Override with `FRAGMENTS_DIR` (tests do),
   `rex` with `FRAGMENTS_REX` (UI tests point it at a stand-in), and Cowork's `open` and Claude's cache with
   `FRAGMENTS_OPEN` and `FRAGMENTS_CLAUDE_CACHE` (core tests). Only a Release build asks GitHub for a newer release;
   `FRAGMENTS_RELEASES` names a file of GitHub's releases JSON to read instead (renders).

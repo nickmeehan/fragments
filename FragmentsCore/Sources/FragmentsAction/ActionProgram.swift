@@ -145,14 +145,14 @@ enum ActionProgram {
     }
 
     /// A dictation tool has no chord, so its manifest's is empty.
-    static func manifest<D: DictationAction>(of tool: D.Type) -> Manifest {
+    static func manifest<D: DictationTool>(of tool: D.Type) -> Manifest {
         Manifest(
             name: D.name, chord: "", type: ActionType.dictation.rawValue, icon: D.icon,
             settings: Settings.specs(of: D()))
     }
 
     /// A dictation tool's one verb, `start`, with its settings on stdin. Pure apart from `start`, like the actions'.
-    static func respond<D: DictationAction>(to verb: String?, input: () -> Data, as tool: D.Type) throws -> Data? {
+    static func respond<D: DictationTool>(to verb: String?, input: () -> Data, as tool: D.Type) throws -> Data? {
         if verb == "manifest" { return try ActionWire.encoder.encode(manifest(of: D.self)) }
         guard verb == ActionVerb.start.rawValue else {
             throw Failure(

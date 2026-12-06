@@ -65,7 +65,7 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
 }
 
 /// A dictation tool with a setting, the way someone would write one. `start` throws what it saw, so a test can read it.
-private struct Listen: DictationAction {
+private struct Listen: DictationTool {
     static let name = "Listen"
 
     struct Started: Error, Equatable {
@@ -602,17 +602,35 @@ private func bytes(_ parts: String...) -> Data {
     }
 
     @Test func dictationToolsListFirstWithOnlyTheChosenOneOn() {
+        let found = [found("cowork", .bundled, chord: "cmd+option+return")]
         let tools = [
-            found("cowork", .bundled, chord: "cmd+option+return"),
-            found("wispr-flow", .bundled, chord: "", type: "dictation"), found("murmur", chord: "", type: "dictation"),
+            self.found("murmur", chord: "", type: "dictation"),
+            self.found("wispr-flow", .bundled, chord: "", type: "dictation"),
         ]
-        let actions = ActionCatalog.resolve(tools, choices: [:])
+        let actions = ActionCatalog.resolve(found, tools: tools, choices: [:])
         #expect(actions.map(\.id) == ["wispr-flow", "murmur", "cowork"])
+        #expect(actions.map(\.isDictation) == [true, true, false])
         #expect(actions.map(\.on) == [true, false, true])
         #expect(actions.allSatisfy { $0.problem == nil })
         #expect(actions.map(\.chord) == [nil, nil, KeyCombo("cmd+option+return")])
-        #expect(ActionCatalog.resolve(tools, choices: [:], dictation: "murmur").map(\.on) == [false, true, true])
-        #expect(ActionCatalog.resolve(tools, choices: [:], dictation: nil).map(\.on) == [false, false, true])
+        #expect(
+            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: "murmur").map(\.on) == [
+                false, true, true,
+            ])
+        #expect(
+            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: nil).map(\.on) == [false, false, true])
+    }
+
+    @Test func eachFolderSaysWhereAProgramOfTheOtherKindGoes() {
+        let actions = ActionCatalog.resolve(
+            [found("murmur", chord: "", type: "dictation")], tools: [found("remind")], choices: [:],
+            dictation: "remind")
+        #expect(
+            actions.map(\.problem) == [
+                "It's an action, not a dictation tool: its folder goes in ~/.fragments/actions.",
+                "It's a dictation tool: its folder goes in ~/.fragments/dictation.",
+            ])
+        #expect(actions.map(\.on) == [false, false])
     }
 
     @Test func yoursReplacesTheBundledActionWithItsId() {

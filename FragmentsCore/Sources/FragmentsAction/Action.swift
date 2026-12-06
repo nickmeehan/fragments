@@ -49,9 +49,9 @@ extension LaunchAction {
 }
 
 /// Starts a dictation tool as a fragment opens, so you can talk instead of type: what the tool hears lands in the
-/// fragment. It takes no chord, and ⌘, keeps one on at a time. Write one as a type with `@main`, like an action;
-/// Fragments compiles its folder and runs it as its own program.
-public protocol DictationAction {
+/// fragment. It takes no chord, and ⌘, keeps one on at a time. Write one as a type with `@main` in a folder of its
+/// own in `~/.fragments/dictation/`, apart from the actions; Fragments compiles it and runs it as its own program.
+public protocol DictationTool {
     /// What ⌘, shows: `Wispr Flow`.
     static var name: String { get }
     /// The SF Symbol drawn beside it in ⌘,. Leave it out for a microphone.
@@ -61,7 +61,7 @@ public protocol DictationAction {
     func start() throws
 }
 
-extension DictationAction {
+extension DictationTool {
     public static var icon: String { ActionType.dictation.icon }
 
     public static func main() {

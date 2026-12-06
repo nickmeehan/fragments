@@ -199,7 +199,8 @@ private func temporaryStore() -> FragmentStore {
     @Test func spacePicksOneDictationToolWhichTakesNoChord() {
         let model = makeModel()
         model.actions = ActionCatalog.resolve(
-            [
+            [],
+            tools: [
                 FoundAction(
                     id: "wispr-flow", origin: .bundled, program: URL(filePath: "/cache/bundled/wispr-flow/action"),
                     build: .built(Manifest(name: "Wispr Flow", chord: "", type: "dictation"))),
@@ -217,6 +218,7 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.handle(.char(" ", [])) == .chooseDictation("murmur"))
         _ = model.handle(.char("r", []))
         #expect(!model.isRecording)
+        #expect(model.handle(.char("o", [])) == .revealDictation)  // its folder, not the actions'
     }
 
     @Test func keepSavesAndCloses() throws {

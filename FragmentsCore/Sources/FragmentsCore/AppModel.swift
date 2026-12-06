@@ -41,6 +41,8 @@ public final class AppModel {
         case chooseDictation(String?)
         /// Show the folder your actions live in.
         case revealActions
+        /// Show the folder your dictation tools live in.
+        case revealDictation
         /// Download the update and put it in place of this app, then relaunch. `installFailed` says when it can't.
         case install(Update)
     }
@@ -138,6 +140,11 @@ public final class AppModel {
 
     public var selectedAction: ActionInfo? {
         actions.indices.contains(actionSelection) ? actions[actionSelection] : nil
+    }
+
+    /// `o` in ⌘,: the folder the selected row's source is in.
+    private var revealFolder: Command {
+        selectedAction?.isDictation == true ? .revealDictation : .revealActions
     }
 
     public func beginCapture(text: String = "") {
@@ -454,7 +461,7 @@ public final class AppModel {
             switch character {
             case "j": moveAction(1)
             case "k": moveAction(-1)
-            case "o": return .revealActions
+            case "o": return revealFolder
             case " ":
                 guard let action = selectedAction, action.manifest != nil else { break }
                 // One dictation tool at a time: turning one on turns off the one that was.
@@ -566,7 +573,7 @@ public final class AppModel {
     private func handleProblem(_ key: Key) -> Command {
         switch key {
         case .escape: mode = .actions
-        case .char("o", []): return .revealActions
+        case .char("o", []): return revealFolder
         default: break
         }
         return .handled

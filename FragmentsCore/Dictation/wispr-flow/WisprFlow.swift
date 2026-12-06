@@ -5,7 +5,7 @@ import FragmentsAction
 /// the link unless it's idle, so a dictation it's already doing for something else carries on. From Wispr Flow
 /// 1.6.1483's own link handler, which needs Wispr running.
 @main
-struct WisprFlow: DictationAction {
+struct WisprFlow: DictationTool {
     static let name = "Wispr Flow"
     static let link = URL(string: "wispr-flow://start-hands-free")!
 

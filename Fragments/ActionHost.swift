@@ -15,6 +15,7 @@ final class ActionHost {
     @ObservationIgnored var onChange: ((_ actions: [ActionInfo]) -> Void)?
 
     @ObservationIgnored private var found: [FoundAction] = []
+    @ObservationIgnored private var foundTools: [FoundAction] = []
     @ObservationIgnored private var compiler: String?
     @ObservationIgnored private var refreshing = false
     /// Still listing or compiling; the snapshot tour waits for it so the actions it images exist.
@@ -23,13 +24,19 @@ final class ActionHost {
 
     /// `~/.fragments/actions`, or under `FRAGMENTS_DIR` when that is set.
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
+    /// `~/.fragments/dictation`: the dictation tools live apart from the actions, and compile apart too.
+    static var yoursDictationDirectory: URL { Prefs.fragmentsDirectory.appending(path: "dictation") }
 
-    private var locations: ActionFolders {
+    /// `name` is `actions` or `dictation`: the bundled folder in the app, yours, and the cache are each named for it.
+    /// shortcut: each kind compiles the action library into its own cache, so a new library compiles twice; share
+    /// one when that wait shows.
+    private func locations(_ name: String, yours: URL) -> ActionFolders {
         let resources = Bundle.main.resourceURL
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return ActionFolders(
-            bundled: resources?.appending(path: "Actions"), library: resources?.appending(path: "FragmentsAction"),
-            yours: ActionHost.yoursDirectory, cache: caches.appending(path: "Fragments/actions"))
+            bundled: resources?.appending(path: name.capitalized),
+            library: resources?.appending(path: "FragmentsAction"), yours: yours,
+            cache: caches.appending(path: "Fragments/\(name)"))
     }
 
     /// Lists the folders, compiles what changed since its last build, and asks each new program for its manifest.
@@ -40,14 +47,18 @@ final class ActionHost {
             return
         }
         refreshing = true
-        let folders = locations
+        let folders = locations("actions", yours: ActionHost.yoursDirectory)
+        let toolFolders = locations("dictation", yours: ActionHost.yoursDictationDirectory)
         let known = compiler
         Task.detached(priority: .utility) {
             let compiler = known ?? ActionFolders.compilerVersion()
             let found = folders.scan(compiler: compiler)
-            await self.publish(found, compiler: compiler)
-            if found.contains(where: { $0.build == .building }) {
-                await self.publish(folders.buildStale(found, compiler: compiler), compiler: compiler)
+            let tools = toolFolders.scan(compiler: compiler)
+            await self.publish(found, tools, compiler: compiler)
+            if (found + tools).contains(where: { $0.build == .building }) {
+                await self.publish(
+                    folders.buildStale(found, compiler: compiler), toolFolders.buildStale(tools, compiler: compiler),
+                    compiler: compiler)
             }
             await self.finishRefresh()
         }
@@ -55,7 +66,8 @@ final class ActionHost {
 
     /// Re-applies your choices after the Actions view changes them; nothing is compiled.
     func resolve() {
-        actions = ActionCatalog.resolve(found, choices: Prefs.actionChoices, dictation: Prefs.chosenDictation)
+        actions = ActionCatalog.resolve(
+            found, tools: foundTools, choices: Prefs.actionChoices, dictation: Prefs.chosenDictation)
         onChange?(actions)
     }
 
@@ -102,13 +114,15 @@ final class ActionHost {
         alert.runModal()
     }
 
-    func revealYours() {
-        try? FileManager.default.createDirectory(at: ActionHost.yoursDirectory, withIntermediateDirectories: true)
-        _ = NSWorkspace.shared.open(ActionHost.yoursDirectory)
+    /// Shows `ActionHost.yoursDirectory` or `yoursDictationDirectory`, made first if you have none yet.
+    func reveal(_ directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        _ = NSWorkspace.shared.open(directory)
     }
 
-    private func publish(_ found: [FoundAction], compiler: String) {
+    private func publish(_ found: [FoundAction], _ tools: [FoundAction], compiler: String) {
         self.found = found
+        foundTools = tools
         self.compiler = compiler
         resolve()
     }

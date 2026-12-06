@@ -125,7 +125,9 @@ final class PanelController {
         case .chooseDictation(let id):
             Prefs.chooseDictation(id)
         case .revealActions:
-            ActionHost.shared.revealYours()
+            ActionHost.shared.reveal(ActionHost.yoursDirectory)
+        case .revealDictation:
+            ActionHost.shared.reveal(ActionHost.yoursDictationDirectory)
         case .install(let update):
             Updater.shared.install(update, model: model)
         }

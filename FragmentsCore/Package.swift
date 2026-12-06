@@ -13,7 +13,8 @@ let package = Package(
         // The bundled actions, one folder each, exactly as a folder of yours in ~/.fragments/actions looks.
         .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions/cowork"),
         .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions/rex"),
-        .executableTarget(name: "WisprFlow", dependencies: ["FragmentsAction"], path: "Actions/wispr-flow"),
+        // The bundled dictation tools, the same way as a folder of yours in ~/.fragments/dictation.
+        .executableTarget(name: "WisprFlow", dependencies: ["FragmentsAction"], path: "Dictation/wispr-flow"),
         .testTarget(
             name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex", "WisprFlow"]),
     ]

@@ -1,6 +1,7 @@
 import Foundation
 
-/// An action folder Fragments found, bundled in the app or in `~/.fragments/actions/`, and what building it gave.
+/// An action or dictation tool folder Fragments found, bundled in the app or in `~/.fragments/actions/` or
+/// `~/.fragments/dictation/`, and what building it gave.
 public struct FoundAction: Equatable, Sendable {
     public enum Origin: String, Sendable {
         case bundled, yours
@@ -58,6 +59,9 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var problem: String?
     /// Only the values you changed; the action supplies its own defaults for the rest.
     public var settings: [String: String]
+    /// A dictation tool, from a dictation folder: it starts as a fragment opens rather than on a chord, and only one
+    /// is on.
+    public var isDictation = false
 
     /// The capture footer's entry: `⌘⌥↩ Cowork`.
     public var hint: String {
@@ -67,11 +71,6 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     /// Open, run or launch; nil until it has compiled and answered its manifest.
     public var kind: ActionType? {
         manifest.flatMap { ActionType(rawValue: $0.type) }
-    }
-
-    /// A dictation tool: it starts as a fragment opens rather than on a chord, and only one is on.
-    public var isDictation: Bool {
-        kind == .dictation
     }
 
     /// The SF Symbol it's drawn with: its own, else its kind's, and a run's bolt until it has compiled.
@@ -164,20 +163,21 @@ public enum ActionCatalog {
     /// The dictation tool a fragment opens with until you pick another, or None.
     public static let defaultDictation = "wispr-flow"
 
-    /// Dictation tools first, then the actions; within each, bundled ones first, then yours, in folder order. One of
-    /// yours replaces a bundled one with the same id. An earlier action that is on keeps a chord a later one also
-    /// wants. Of the dictation tools, only `dictation` is on: nil is None.
+    /// The dictation tools (`tools`), then the actions (`found`); within each, bundled ones first, then yours, in
+    /// folder order. One of yours replaces a bundled one with the same id. An earlier action that is on keeps a chord a
+    /// later one also wants. Of the tools, only `dictation` is on: nil is None.
+    /// shortcut: a tool and an action with the same folder name share an id, so their stored settings too; refuse the
+    /// second when someone names two alike.
     public static func resolve(
-        _ found: [FoundAction], choices: [String: ActionChoice], dictation: String? = defaultDictation
+        _ found: [FoundAction], tools: [FoundAction] = [], choices: [String: ActionChoice],
+        dictation: String? = defaultDictation
     ) -> [ActionInfo] {
-        let yours = Dictionary(found.filter { $0.origin == .yours }.map { ($0.id, $0) }) { first, _ in first }
-        let bundled = found.filter { $0.origin == .bundled }.sorted { $0.id < $1.id }
-        let ordered =
-            bundled.map { yours[$0.id] ?? $0 }
-            + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
+        let resolvedTools = ordered(tools).map { tool in
+            describe(tool, choice: choices[tool.id] ?? ActionChoice(), isDictation: true, dictation: dictation)
+        }
         var taken = reserved
-        let resolved = ordered.map { action in
-            var info = describe(action, choice: choices[action.id] ?? ActionChoice(), dictation: dictation)
+        let resolved = ordered(found).map { action in
+            var info = describe(action, choice: choices[action.id] ?? ActionChoice(), isDictation: false)
             if info.on, let chord = info.chord {
                 if let owner = taken[chord] {
                     info.on = false
@@ -188,13 +188,24 @@ public enum ActionCatalog {
             }
             return info
         }
-        return resolved.filter(\.isDictation) + resolved.filter { !$0.isDictation }
+        return resolvedTools + resolved
     }
 
-    private static func describe(_ action: FoundAction, choice: ActionChoice, dictation: String?) -> ActionInfo {
+    private static func ordered(_ found: [FoundAction]) -> [FoundAction] {
+        let yours = Dictionary(found.filter { $0.origin == .yours }.map { ($0.id, $0) }) { first, _ in first }
+        let bundled = found.filter { $0.origin == .bundled }.sorted { $0.id < $1.id }
+        return bundled.map { yours[$0.id] ?? $0 }
+            + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
+    }
+
+    /// `dictation` is the tool that's on, for a tool; an action ignores it.
+    private static func describe(
+        _ action: FoundAction, choice: ActionChoice, isDictation: Bool, dictation: String? = nil
+    ) -> ActionInfo {
         var info = ActionInfo(
             id: action.id, name: action.id, origin: action.origin, program: action.program, manifest: nil,
-            isBuilding: false, chord: nil, on: false, problem: nil, settings: choice.settings ?? [:])
+            isBuilding: false, chord: nil, on: false, problem: nil, settings: choice.settings ?? [:],
+            isDictation: isDictation)
         let wanted = choice.on ?? (action.origin == .yours || onByDefault.contains(action.id))
         switch action.build {
         case .building:
@@ -204,11 +215,11 @@ public enum ActionCatalog {
         case .built(let manifest):
             info.manifest = manifest
             info.name = manifest.name
-            if let problem = problem(with: manifest) {
+            if let problem = problem(with: manifest) ?? folderProblem(manifest, isDictation: info.isDictation) {
                 info.problem = problem
                 break
             }
-            if info.isDictation {
+            if isDictation {
                 info.on = action.id == dictation
                 break
             }
@@ -231,6 +242,15 @@ public enum ActionCatalog {
             return "This version of Fragments can't run “\(manifest.type)” actions yet."
         }
         return nil
+    }
+
+    /// The folder says what it is, so a program in the other kind's folder says where it goes instead.
+    private static func folderProblem(_ manifest: Manifest, isDictation: Bool) -> String? {
+        switch (isDictation, manifest.type == ActionType.dictation.rawValue) {
+        case (true, false): "It's an action, not a dictation tool: its folder goes in ~/.fragments/actions."
+        case (false, true): "It's a dictation tool: its folder goes in ~/.fragments/dictation."
+        default: nil
+        }
     }
 
     /// Nil when the chord can be bound. Reserved chords are reported later with their owner, like any clash.
