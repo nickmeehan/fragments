@@ -299,7 +299,7 @@ public final class AppModel {
         return .start(
             ActionRun(
                 name: action.name, program: action.program, input: input, returnsSession: action.kind == .launch,
-                appToFront: action.appToFront(after: .start)))
+                appToBringForward: action.appToBringForward(after: .start)))
     }
 
     // MARK: List and detail
@@ -410,7 +410,7 @@ public final class AppModel {
         let input = ActionInput(fragment: fragment, settings: action.settings)
         return ActionRun(
             name: action.name, program: action.program, verb: verb, input: input, returnsSession: verb == .attach,
-            appToFront: action.appToFront(after: verb))
+            appToBringForward: action.appToBringForward(after: verb))
     }
 
     /// Moves the selected fragment to the Trash. A launched one's action hears about it, so Rex can stop the session;

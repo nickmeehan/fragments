@@ -3,14 +3,13 @@ import FragmentsAction
 
 /// Starts Claude Code on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows the
 /// session, or resumes the conversation in a new one when the session is gone (reboot, closed). The session's name
-/// and the fragment's title follow each other, and trashing the fragment closes the session. The chord leaves Rex
-/// where it is; ↩ brings it to the front (Fragments does, from `app`).
+/// and the fragment's title follow each other, and trashing the fragment closes the session.
 @main
 struct Rex: LaunchAction {
     static let name = "Rex"
     static let chord: Chord = "cmd+shift+return"
     static let icon = "terminal"
-    static let app = "com.superlogical.rex"
+    static let appBundleID = "com.superlogical.rex"
 
     @Setting("Project folder", kind: .folder) var folder = "~"
     @Setting("Model", placeholder: "default") var model: String?
@@ -22,7 +21,6 @@ struct Rex: LaunchAction {
     func start(_ fragment: Fragment) throws -> Session {
         let conversation = UUID().uuidString.lowercased()
         let id = try open(fragment, in: folder, running: claude(fragment, sessionID: conversation))
-        // A start that can't be shown still started: the fragment keeps its session, and ↩ shows it later.
         _ = show(id)
         return Session(id: id, folder: folder, resume: conversation)
     }
@@ -34,7 +32,6 @@ struct Rex: LaunchAction {
         let id =
             try found
             ?? open(fragment, in: session.folder ?? folder, running: ["claude", "--resume", session.conversation])
-        // A new session that can't be shown is still open, and the fragment keeps it, as at start.
         if let problem = show(id), found != nil {
             throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }

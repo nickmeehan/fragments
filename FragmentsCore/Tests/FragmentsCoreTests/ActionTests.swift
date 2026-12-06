@@ -132,18 +132,16 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
         #expect(ActionProgram.manifest(of: Ticket.self, type: .launch).type == "launch")
     }
 
-    /// Attach gets the session and prints the one to keep in its place.
-    /// A launch that declares neither has no app for Fragments to bring forward, and starts in the background. Only a
-    /// launch says anything about either.
-    @Test func aLaunchNamesNoAppAndStartsBehindUnlessItSaysSo() {
+    @Test func aLaunchNamesNoAppAndStartBringsNothingForwardUnlessItSaysSo() {
         let ticket = ActionProgram.manifest(of: Ticket.self, type: .launch)
-        #expect(ticket.app == nil)
-        #expect(ticket.startsInFront == false)
+        #expect(ticket.appBundleID == nil)
+        #expect(ticket.startBringsAppForward == false)
         let remind = ActionProgram.manifest(of: Remind.self, type: .run)
-        #expect(remind.app == nil)
-        #expect(remind.startsInFront == nil)
+        #expect(remind.appBundleID == nil)
+        #expect(remind.startBringsAppForward == nil)
     }
 
+    /// Attach gets the session and prints the one to keep in its place.
     @Test func attachGetsTheSessionBackAndPrintsTheOneToKeep() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -228,8 +226,8 @@ private func bytes(_ parts: String...) -> Data {
             manifest
                 == Manifest(
                     name: "Cowork", chord: "cmd+option+return", type: "launch",
-                    icon: "bubble.left.and.text.bubble.right", app: "com.anthropic.claudefordesktop",
-                    startsInFront: true))
+                    icon: "bubble.left.and.text.bubble.right", appBundleID: "com.anthropic.claudefordesktop",
+                    startBringsAppForward: true))
     }
 
     @Test func theDraftLinkCarriesTheThoughtFullyEscaped() throws {
@@ -284,7 +282,7 @@ private func bytes(_ parts: String...) -> Data {
     }
 }
 
-/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs what it was asked, and a stand-in cache
+/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs each link, and a stand-in cache
 /// (`FRAGMENTS_CLAUDE_CACHE`). Serial, because both are named in the process environment.
 @Suite(.serialized) struct CoworkLaunchTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "cowork-test-\(UUID())")
@@ -302,7 +300,6 @@ private func bytes(_ parts: String...) -> Data {
         return Cowork()
     }
 
-    /// In the background (`-g`): Fragments brings Claude to the front, because Cowork starts in front.
     @Test func startOpensADraftAndKeepsTheSessionAsOne() throws {
         let session = try cowork().start(sample)
         #expect(session == Session(id: "draft"))
@@ -367,8 +364,8 @@ private func bytes(_ parts: String...) -> Data {
         #expect(manifest.name == "Rex")
         #expect(manifest.chord == "cmd+shift+return")
         #expect(manifest.icon == "terminal")
-        #expect(manifest.app == "com.superlogical.rex")
-        #expect(manifest.startsInFront == false)
+        #expect(manifest.appBundleID == "com.superlogical.rex")
+        #expect(manifest.startBringsAppForward == false)
         #expect(manifest.settings.map(\.key) == ["folder", "model", "effort", "permissionMode"])
         #expect(manifest.settings[0].kind == .folder)
         #expect(manifest.settings[0].defaultValue == "~")
@@ -673,36 +670,35 @@ private func bytes(_ parts: String...) -> Data {
         #expect(ActionProgram.manifest(of: Ticket.self, type: .launch).icon == "arrow.uturn.backward.square")
     }
 
-    /// ↩ brings a launch's app forward every time; its chord only when it starts in front. Nothing else moves a
-    /// window, and neither does an action that names no app (one from before apps were named).
     @Test func aLaunchsAppComesForwardOnAttachAndOnStartOnlyWhenItSaysSo() {
-        func launch(_ id: String, app: String?, startsInFront: Bool?) -> FoundAction {
+        func launch(_ id: String, appBundleID: String?, startBringsAppForward: Bool?) -> FoundAction {
             FoundAction(
                 id: id, origin: .yours, program: URL(filePath: "/cache/yours/\(id)/action"),
                 build: .built(
                     Manifest(
-                        name: id, chord: "cmd+\(id.prefix(1))", type: "launch", app: app,
-                        startsInFront: startsInFront)))
+                        name: id, chord: "cmd+\(id.prefix(1))", type: "launch", appBundleID: appBundleID,
+                        startBringsAppForward: startBringsAppForward)))
         }
         let actions = ActionCatalog.resolve(
             [
-                launch("behind", app: "com.example.behind", startsInFront: false),
-                launch("front", app: "com.example.front", startsInFront: true),
-                launch("old", app: nil, startsInFront: nil),
+                launch("behind", appBundleID: "com.example.behind", startBringsAppForward: false),
+                launch("front", appBundleID: "com.example.front", startBringsAppForward: true),
+                launch("old", appBundleID: nil, startBringsAppForward: nil),
                 FoundAction(
                     id: "run", origin: .yours, program: URL(filePath: "/cache/yours/run/action"),
-                    build: .built(Manifest(name: "Run", chord: "cmd+r", type: "run", app: "com.example.run"))),
+                    build: .built(Manifest(name: "Run", chord: "cmd+r", type: "run", appBundleID: "com.example.run"))),
             ],
             choices: [:])
         let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0) })
         let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end]
-        #expect(verbs.map { byID["behind"]?.appToFront(after: $0) } == [nil, "com.example.behind", nil, nil, nil])
         #expect(
-            verbs.map { byID["front"]?.appToFront(after: $0) } == [
+            verbs.map { byID["behind"]?.appToBringForward(after: $0) } == [nil, "com.example.behind", nil, nil, nil])
+        #expect(
+            verbs.map { byID["front"]?.appToBringForward(after: $0) } == [
                 "com.example.front", "com.example.front", nil, nil, nil,
             ])
-        #expect(verbs.allSatisfy { byID["old"]?.appToFront(after: $0) == nil })
-        #expect(verbs.allSatisfy { byID["run"]?.appToFront(after: $0) == nil })
+        #expect(verbs.allSatisfy { byID["old"]?.appToBringForward(after: $0) == nil })
+        #expect(verbs.allSatisfy { byID["run"]?.appToBringForward(after: $0) == nil })
     }
 
     /// The Actions view records a new chord only when nobody else has it.

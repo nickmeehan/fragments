@@ -28,13 +28,8 @@ public protocol RunAction: Action {
 /// the session `start` returned, which Fragments keeps in the fragment's file; ⌘D, which trashes the fragment, calls
 /// `end`.
 public protocol LaunchAction: Action {
-    /// The bundle id of the app the session lives in: `com.superlogical.rex`. Fragments brings it to the front after
-    /// ↩ in the list, so `attach` only has to find the session, not move windows. Empty, the default: Fragments brings
-    /// nothing forward.
-    static var app: String { get }
-    /// Whether the chord brings `app` to the front too, after `start`. False, the default: the thought starts in the
-    /// background and you stay where you were. True for one that has to be seen, such as a draft you send yourself.
-    static var startsInFront: Bool { get }
+    static var appBundleID: String { get }
+    static var startBringsAppForward: Bool { get }
     func start(_ fragment: Fragment) throws -> Session
     /// Returns the session to keep: the same one, or the one it opened in its place.
     func attach(_ fragment: Fragment, to session: Session) throws -> Session
@@ -50,8 +45,8 @@ public protocol LaunchAction: Action {
 }
 
 extension LaunchAction {
-    public static var app: String { "" }
-    public static var startsInFront: Bool { false }
+    public static var appBundleID: String { "" }
+    public static var startBringsAppForward: Bool { false }
     public func retitle(_ fragment: Fragment, in session: Session) throws {}
     public func titles(of fragments: [Fragment]) throws -> [Fragment.ID: String?] { [:] }
     public func end(_ fragment: Fragment, in session: Session) throws {}

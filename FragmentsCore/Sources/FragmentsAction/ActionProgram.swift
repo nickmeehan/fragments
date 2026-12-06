@@ -13,23 +13,21 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var type: String
     /// The SF Symbol it's drawn with. Nil in a manifest from before icons; Fragments then draws its kind's.
     public var icon: String?
-    /// A launch's app, by bundle id, which Fragments brings to the front. Nil for none, and in a manifest from before.
-    public var app: String?
-    /// A launch whose chord brings `app` to the front too. Nil for any other kind, and in a manifest from before.
-    public var startsInFront: Bool?
+    public var appBundleID: String?
+    public var startBringsAppForward: Bool?
     public var settings: [SettingSpec]
 
     public init(
         protocol: Int = Manifest.currentProtocol, name: String, chord: String, type: String, icon: String? = nil,
-        app: String? = nil, startsInFront: Bool? = nil, settings: [SettingSpec] = []
+        appBundleID: String? = nil, startBringsAppForward: Bool? = nil, settings: [SettingSpec] = []
     ) {
         self.protocol = `protocol`
         self.name = name
         self.chord = chord
         self.type = type
         self.icon = icon
-        self.app = app
-        self.startsInFront = startsInFront
+        self.appBundleID = appBundleID
+        self.startBringsAppForward = startBringsAppForward
         self.settings = settings
     }
 }
@@ -110,7 +108,8 @@ enum ActionProgram {
         let launch = A.self as? any LaunchAction.Type
         return Manifest(
             name: A.name, chord: A.chord.rawValue, type: type.rawValue, icon: A.icon,
-            app: launch.flatMap { $0.app.isEmpty ? nil : $0.app }, startsInFront: launch?.startsInFront,
+            appBundleID: launch.flatMap { $0.appBundleID.isEmpty ? nil : $0.appBundleID },
+            startBringsAppForward: launch?.startBringsAppForward,
             settings: Settings.specs(of: A()))
     }
 
