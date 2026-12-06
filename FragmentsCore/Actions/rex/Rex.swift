@@ -9,6 +9,7 @@ struct Rex: LaunchAction {
     static let name = "Rex"
     static let chord: Chord = "cmd+shift+return"
     static let icon = "terminal"
+    static let appBundleID = "com.superlogical.rex"
 
     @Setting("Project folder", kind: .folder) var folder = "~"
     @Setting("Model", placeholder: "default") var model: String?
@@ -20,8 +21,7 @@ struct Rex: LaunchAction {
     func start(_ fragment: Fragment) throws -> Session {
         let conversation = UUID().uuidString.lowercased()
         let id = try open(fragment, in: folder, running: claude(fragment, sessionID: conversation))
-        // A start that can't be shown still started: Rex comes forward, and the fragment keeps its session.
-        if show(id) != nil { bringRexForward() }
+        _ = show(id)
         return Session(id: id, folder: folder, resume: conversation)
     }
 
@@ -32,11 +32,8 @@ struct Rex: LaunchAction {
         let id =
             try found
             ?? open(fragment, in: session.folder ?? folder, running: ["claude", "--resume", session.conversation])
-        if let problem = show(id) {
-            guard found == nil else {
-                throw Problem("The session is running in Rex, but couldn't be brought to the front.\n" + problem)
-            }
-            bringRexForward()  // as at start: the new session is open, and the fragment keeps it
+        if let problem = show(id), found != nil {
+            throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }
         return Session(id: id, folder: session.folder, resume: session.conversation)
     }
@@ -114,10 +111,6 @@ struct Rex: LaunchAction {
         let client = clients.flatMap { Rex.appClientID(in: $0.output) }
         guard let selected = try? Rex.run(Rex.select(sessionID: id, client: client)) else { return "rex didn't run." }
         return selected.status == 0 ? nil : selected.output
-    }
-
-    private func bringRexForward() {
-        _ = try? Rex.run(["/usr/bin/open", "-b", "com.superlogical.rex"])
     }
 }
 

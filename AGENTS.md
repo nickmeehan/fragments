@@ -27,8 +27,9 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/<id>/*.swift` are the
   user's actions, compiled into `~/Library/Caches/Fragments/actions/`. Override with `FRAGMENTS_DIR` (tests do),
-  `rex` with `FRAGMENTS_REX` (UI tests point it at a stand-in), and Cowork's `open` and Claude's cache with
-  `FRAGMENTS_OPEN` and `FRAGMENTS_CLAUDE_CACHE` (core tests). Only a Release build asks GitHub for a newer release;
+  `rex` with `FRAGMENTS_REX` (UI tests point it at a stand-in), `open` with `FRAGMENTS_OPEN` (Cowork's, and the
+  app's when it brings an action's app to the front; core and UI tests), and Claude's cache with
+  `FRAGMENTS_CLAUDE_CACHE` (core tests). Only a Release build asks GitHub for a newer release;
   `FRAGMENTS_RELEASES` names a file of GitHub's releases JSON to read instead (renders).
 
 ## Commands
