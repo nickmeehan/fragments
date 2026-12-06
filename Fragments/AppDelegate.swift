@@ -53,7 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "text" }?.value ?? ""
             switch url.host {
-            case "new": panel.showCapture(text: text)
+            // A launcher that passes text already has the thought, so nothing listens.
+            case "new": panel.showCapture(text: text, dictate: text.isEmpty)
             case "list": panel.showList()
             default: break
             }
@@ -82,8 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func registerHotKeys() {
         for hotKey in hotKeys { hotKey.unregister() }
         let bindings: [(String, () -> Void)] = [
-            (Prefs.newHotKey, { [weak self] in self?.panel.showCapture() }),
+            (Prefs.dictateStartHotKey, { [weak self] in self?.panel.showCapture() }),
             (Prefs.listHotKey, { [weak self] in self?.panel.showList() }),
+            (Prefs.quietStartHotKey, { [weak self] in self?.panel.showCapture(dictate: false) }),
         ]
         hotKeys = bindings.compactMap { key, action in
             KeyCombo(Prefs.string(key)).flatMap { HotKey($0, action: action) }

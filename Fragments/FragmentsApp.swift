@@ -9,6 +9,7 @@ struct FragmentsApp: App {
         MenuBarExtra("Fragments", image: "MenuBarGlyph") {
             UpdateItem { delegate.panel.showUpdate($0) }
             Button("New Fragment") { delegate.panel.showCapture() }
+            Button("New Fragment Without Dictation") { delegate.panel.showCapture(dictate: false) }
             Button("Fragments…") { delegate.panel.showList() }
             Divider()
             SettingsLink()

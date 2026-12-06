@@ -333,4 +333,13 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(" ", modifierFlags: .option)
         XCTAssertTrue(app.textViews["draft"].waitForExistence(timeout: 5))
     }
+
+    /// Its default chord, so a macOS shortcut taking ⌃⌥Space on a fresh Mac shows up here.
+    func testQuietHotkeyOpensCapture() throws {
+        let app = launch(arguments: [])
+        XCTAssertFalse(app.textViews["draft"].exists)
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        app.typeKey(" ", modifierFlags: [.control, .option])
+        XCTAssertTrue(app.textViews["draft"].waitForExistence(timeout: 5))
+    }
 }
