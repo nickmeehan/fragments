@@ -173,9 +173,10 @@ final class CaptureFlowTests: XCTestCase {
 
     // MARK: Actions
 
-    /// Writes an action into the temp folder's `actions/`, where the app compiles it at launch.
+    /// Writes an action into the temp folder's `actions/`, as `Echo.swift` for `echo`, where the app compiles it at
+    /// launch.
     private func addAction(_ id: String, _ source: String) throws {
-        let directory = folder.appending(path: "actions/\(id)")
+        let directory = folder.appending(path: "actions")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try source.write(to: directory.appending(path: "\(id.capitalized).swift"), atomically: true, encoding: .utf8)
         addTeardownBlock {

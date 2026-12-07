@@ -54,7 +54,7 @@ final class PanelController {
         model.beginCapture(text: text)
         show()
         if dictate { startDictationSoon() }
-        ActionHost.shared.refresh()  // picks up an action folder saved since the last capture
+        ActionHost.shared.refresh()  // picks up an action file saved since the last capture
     }
 
     func showList() {
@@ -93,9 +93,10 @@ final class PanelController {
         if NSApp.isActive { NSApp.hide(nil) }  // hands focus back to whatever was in front
     }
 
-    /// Wispr types into the focused field, so the editor must be first responder before the trigger fires.
+    /// A tool types into the focused field, so the editor must be first responder before the tool starts.
     private func startDictationSoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Dictation.start() }
+        guard Prefs.dictationAllowed, let tool = model.dictationTool else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ActionHost.shared.startDictation(tool) }
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
@@ -120,10 +121,11 @@ final class PanelController {
             ActionHost.shared.start(run) { [model] session in model.started(id, session: session) }
         case .retitle(let run), .end(let run):
             ActionHost.shared.start(run) { _ in }
-        case .choose(let id, let change):
-            Prefs.updateChoice(for: id) { $0.apply(change) }  // ActionHost re-resolves on the defaults change
-        case .chooseDictation(let id):
-            Prefs.chooseDictation(id)
+        case .choose(let id, let change, let dictation):
+            // ActionHost re-resolves on the defaults change.
+            Prefs.updateChoice(for: id, dictation: dictation) { $0.apply(change) }
+        case .chooseDictation(let id, let on):
+            Prefs.updateChoices(Prefs.dictation) { ActionCatalog.pick(id, on: on, in: $0) }
         case .revealActions:
             ActionHost.shared.reveal(ActionHost.yoursDirectory)
         case .revealDictation:

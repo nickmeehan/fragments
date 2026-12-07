@@ -26,7 +26,7 @@ public struct Fragment: Equatable, Identifiable, Sendable {
     /// The name you gave it in the list, if any. A launch action hears when it changes (`retitle`); Rex names the
     /// session after it.
     public var title: String?
-    /// The id of the action the thought was sent to: `keep`, or an action folder's name such as `rex`. A plain
+    /// The id of the action the thought was sent to: `keep`, or an action's id such as `rex`, from `Rex.swift`. A plain
     /// string, so a fragment whose action is gone keeps its id through an edit.
     public var action: String
     public var session: Session?

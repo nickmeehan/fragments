@@ -1,6 +1,6 @@
 import Foundation
 
-/// The compiler lines that turn an action folder into a program, and how to tell a program is out of date.
+/// The compiler lines that turn an action file into a program, and how to tell a program is out of date.
 /// Pure: the shell runs the lines and reads the files.
 ///
 /// `FragmentsAction` ships inside the app as source. It is compiled once into a module per app and compiler

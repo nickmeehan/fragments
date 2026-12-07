@@ -601,34 +601,68 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.allSatisfy { $0.problem == nil })
     }
 
-    @Test func dictationToolsListFirstWithOnlyTheChosenOneOn() {
+    @Test func anActionIsCalledByItsFileNameLowercased() {
+        #expect(FoundAction.id(ofFile: "Rex.swift") == "rex")
+        #expect(FoundAction.id(ofFile: "MyCoolAction.swift") == "mycoolaction")
+    }
+
+    @Test func dictationToolsListFirstWithOnlyThePickedOneOn() {
         let found = [found("cowork", .bundled, chord: "cmd+option+return")]
         let tools = [
             self.found("murmur", chord: "", type: "dictation"),
-            self.found("wispr-flow", .bundled, chord: "", type: "dictation"),
+            self.found("wisprflow", .bundled, chord: "", type: "dictation"),
         ]
         let actions = ActionCatalog.resolve(found, tools: tools, choices: [:])
-        #expect(actions.map(\.id) == ["wispr-flow", "murmur", "cowork"])
+        #expect(actions.map(\.id) == ["wisprflow", "murmur", "cowork"])
         #expect(actions.map(\.isDictation) == [true, true, false])
         #expect(actions.map(\.on) == [true, false, true])
         #expect(actions.allSatisfy { $0.problem == nil })
         #expect(actions.map(\.chord) == [nil, nil, KeyCombo("cmd+option+return")])
+        let murmur = ["murmur": ActionChoice(on: true, settings: ["language": "Français"])]
+        let picked = ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: murmur)
+        #expect(picked.map(\.on) == [false, true, true])
+        #expect(picked[1].settings == ["language": "Français"])
+        let none = ["wisprflow": ActionChoice(on: false)]
         #expect(
-            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: "murmur").map(\.on) == [
-                false, true, true,
-            ])
-        #expect(
-            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: nil).map(\.on) == [false, false, true])
+            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: none).map(\.on) == [false, false, true])
     }
 
-    @Test func eachFolderSaysWhereAProgramOfTheOtherKindGoes() {
+    @Test func aToolAndAnActionWithOneNameKeepTheirOwnChoices() {
+        let actions = ActionCatalog.resolve(
+            [found("murmur")], tools: [found("murmur", chord: "", type: "dictation")],
+            choices: ["murmur": ActionChoice(on: false)], dictation: ["murmur": ActionChoice(on: true)])
+        #expect(actions.map(\.isDictation) == [true, false])
+        #expect(actions.map(\.on) == [true, false])
+    }
+
+    @Test func theDefaultToolIsPickedUntilYouTurnOneOnOrOff() {
+        #expect(ActionCatalog.picked(in: [:]) == "wisprflow")
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(settings: ["language": "Deutsch"])]) == "wisprflow")
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(on: true)]) == "murmur")
+        #expect(ActionCatalog.picked(in: ["wisprflow": ActionChoice(on: false)]) == nil)
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(on: false)]) == nil)
+    }
+
+    @Test func pickingAToolTurnsTheOthersOffAndKeepsSettings() {
+        let saved = [
+            "wisprflow": ActionChoice(on: true), "murmur": ActionChoice(settings: ["language": "Deutsch"]),
+        ]
+        let murmur = ActionCatalog.pick("murmur", on: true, in: saved)
+        #expect(murmur == ["murmur": ActionChoice(on: true, settings: ["language": "Deutsch"])])
+        #expect(ActionCatalog.picked(in: murmur) == "murmur")
+        let none = ActionCatalog.pick("murmur", on: false, in: murmur)
+        #expect(none == ["murmur": ActionChoice(on: false, settings: ["language": "Deutsch"])])
+        #expect(ActionCatalog.picked(in: none) == nil)
+    }
+
+    @Test func eachFolderSaysWhereAFileOfTheOtherKindGoes() {
         let actions = ActionCatalog.resolve(
             [found("murmur", chord: "", type: "dictation")], tools: [found("remind")], choices: [:],
-            dictation: "remind")
+            dictation: ["remind": ActionChoice(on: true)])
         #expect(
             actions.map(\.problem) == [
-                "It's an action, not a dictation tool: its folder goes in ~/.fragments/actions.",
-                "It's a dictation tool: its folder goes in ~/.fragments/dictation.",
+                "It's an action, not a dictation tool: it goes in ~/.fragments/actions.",
+                "It's a dictation tool: it goes in ~/.fragments/dictation.",
             ])
         #expect(actions.map(\.on) == [false, false])
     }

@@ -12,8 +12,8 @@ struct PanelRoot: View {
             case .detail: DetailView(model: model)
             case .kickoffs: KickoffsView(model: model)
             case .actions: ActionsView(model: model)
-            case .actionSettings(let id): ActionSettingsView(model: model, id: id)
-            case .actionProblem(let id): ActionProblemView(model: model, id: id)
+            case .actionSettings(let id, let dictation): ActionSettingsView(model: model, id: id, dictation: dictation)
+            case .actionProblem(let id, let dictation): ActionProblemView(model: model, id: id, dictation: dictation)
             case .update: UpdateView(model: model)
             }
         }
@@ -345,9 +345,10 @@ private struct Heading: View {
 struct ActionSettingsView: View {
     @Bindable var model: AppModel
     let id: String
+    let dictation: Bool
     @FocusState private var focused: Bool
 
-    private var action: ActionInfo? { model.actions.first { $0.id == id } }
+    private var action: ActionInfo? { model.action(id, dictation: dictation) }
     private var specs: [SettingSpec] { action?.manifest?.settings ?? [] }
 
     var body: some View {
@@ -429,13 +430,14 @@ struct ActionSettingsView: View {
     }
 }
 
-/// ↩ on an action that didn't compile: the compiler's words, and the way to its folder.
+/// ↩ on an action that didn't compile: the compiler's words, and the way to the folder it's in.
 struct ActionProblemView: View {
     var model: AppModel
     let id: String
+    let dictation: Bool
 
     var body: some View {
-        let action = model.actions.first { $0.id == id }
+        let action = model.action(id, dictation: dictation)
         VStack(alignment: .leading, spacing: 8) {
             Text(action?.name ?? id).font(.headline).padding(.horizontal, 8)
             ScrollView {

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         quitOtherCopies()
         Prefs.register()
+        Prefs.moveOldSettings()  // before anything reads the hotkeys or the dictation choices
         Prefs.moveClaudeCodeSettingsToRex()
         registerHotKeys()
         ActionHost.shared.refresh()  // compile what changed now, so the first capture has its actions
