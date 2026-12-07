@@ -74,14 +74,22 @@ final class ActionHost {
                 await ActionHost.fail(message, result.output)
                 return
             }
-            guard run.returnsSession else { return }
-            guard let session = ActionBuild.session(in: result.output) else {
-                await ActionHost.fail(
-                    "\(run.name) started, but didn't say what, so ↩ in the list can't come back to it.", result.output)
-                return
+            if run.returnsSession {
+                guard let session = ActionBuild.session(in: result.output) else {
+                    await ActionHost.fail(
+                        "\(run.name) started, but didn't say what, so ↩ in the list can't come back to it.",
+                        result.output)
+                    return
+                }
+                await started(session)
             }
-            await started(session)
+            if let app = run.appToBringForward { ActionHost.bringForward(bundleID: app) }
         }
+    }
+
+    nonisolated private static func bringForward(bundleID: String) {
+        let open = ProcessInfo.processInfo.environment["FRAGMENTS_OPEN"].map { ["/bin/sh", $0] } ?? ["/usr/bin/open"]
+        Shell.run(open + ["-b", bundleID])
     }
 
     /// Asks a launch action what its sessions are called now; `adopt` gets the answer. Quiet when it fails: the list
