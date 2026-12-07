@@ -86,24 +86,6 @@ enum Prefs {
         }
     }
 
-    /// Settings stored under an older name or shape, moved once: the dictate hotkey from `newHotKey`, and the old
-    /// Settings switch, a true or false where the dictation choices now go, off becoming no tool. Never with choices
-    /// in memory (UI tests), which mustn't touch yours.
-    @MainActor static func moveOldSettings() {
-        guard choicesInMemory == nil else { return }
-        let defaults = UserDefaults.standard
-        if let hotKey = defaults.string(forKey: "newHotKey") {
-            defaults.set(hotKey, forKey: dictateStartHotKey)
-            defaults.removeObject(forKey: "newHotKey")
-        }
-        if let on = defaults.object(forKey: dictation) as? Bool {
-            defaults.removeObject(forKey: dictation)
-            if !on {
-                updateChoices(dictation) { ActionCatalog.pick(ActionCatalog.defaultDictation, on: false, in: $0) }
-            }
-        }
-    }
-
     /// Settings → Claude Code, from before Rex was an action: each old key and the Rex setting it became.
     private static let claudeCode = [
         "projectFolder": "folder", "model": "model", "effort": "effort", "permissionMode": "permissionMode",
