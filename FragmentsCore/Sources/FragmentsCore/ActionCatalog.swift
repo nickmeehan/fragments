@@ -87,6 +87,15 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var didNotCompile: Bool {
         manifest == nil && !isBuilding && problem != nil
     }
+
+    public func appToBringForward(after verb: ActionVerb) -> String? {
+        guard kind == .launch, let manifest, let app = manifest.appBundleID else { return nil }
+        switch verb {
+        case .attach: return app
+        case .start: return manifest.startBringsAppForward == true ? app : nil
+        case .retitle, .titles, .end: return nil
+        }
+    }
 }
 
 extension ActionChoice {
@@ -123,15 +132,18 @@ public struct ActionRun: Equatable, Sendable {
     public var input: ActionInput
     /// A launch's start and attach print the session to keep; the shell reads it and hands it to `AppModel.started`.
     public var returnsSession: Bool
+    public var appToBringForward: String?
 
     public init(
-        name: String, program: URL, verb: ActionVerb = .start, input: ActionInput, returnsSession: Bool = false
+        name: String, program: URL, verb: ActionVerb = .start, input: ActionInput, returnsSession: Bool = false,
+        appToBringForward: String? = nil
     ) {
         self.name = name
         self.program = program
         self.verb = verb
         self.input = input
         self.returnsSession = returnsSession
+        self.appToBringForward = appToBringForward
     }
 }
 

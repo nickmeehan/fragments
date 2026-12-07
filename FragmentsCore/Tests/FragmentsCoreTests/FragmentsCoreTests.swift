@@ -455,7 +455,10 @@ private func temporaryStore() -> FragmentStore {
                 yours("post", .failed("Post.swift:12: cannot find 'send' in scope")),
                 yours("remind", .built(Manifest(name: "Remind", chord: "cmd+r", type: "run", settings: settings))),
                 yours("standup", .built(Manifest(name: "Standup", chord: "cmd+u", type: "run"))),
-                yours("ticket", .built(Manifest(name: "Ticket", chord: "cmd+t", type: "launch"))),
+                yours(
+                    "ticket",
+                    .built(Manifest(name: "Ticket", chord: "cmd+t", type: "launch", appBundleID: "com.example.tracker"))
+                ),
             ],
             choices: ["remind": ActionChoice(settings: ["list": "Errands"]), "standup": ActionChoice(on: false)])
         return model
@@ -470,6 +473,7 @@ private func temporaryStore() -> FragmentStore {
         }
         #expect(run.verb == .start)
         #expect(run.returnsSession)
+        #expect(run.appToBringForward == nil, "the chord leaves the tracker where it is")
         let saved = try #require(try model.store.all().first)
         #expect(saved.action == "ticket")
         #expect(saved.session == nil)
@@ -488,6 +492,7 @@ private func temporaryStore() -> FragmentStore {
         }
         #expect(run.verb == .attach)
         #expect(run.returnsSession)
+        #expect(run.appToBringForward == "com.example.tracker", "↩ brings the tracker to the front")
         #expect(run.name == "Ticket")
         #expect(run.input.fragment.session == session)
     }
@@ -574,6 +579,7 @@ private func temporaryStore() -> FragmentStore {
             return
         }
         #expect(run.verb == .retitle)
+        #expect(run.appToBringForward == nil)
         #expect(run.name == "Ticket")
         #expect(run.input.fragment.title == "Login bug")
         #expect(run.input.fragment.session == session)
@@ -655,6 +661,7 @@ private func temporaryStore() -> FragmentStore {
             return
         }
         #expect(run.verb == .end)
+        #expect(run.appToBringForward == nil)
         #expect(run.name == "Ticket")
         #expect(run.program == URL(filePath: "/cache/yours/ticket/action"))
         #expect(run.input.fragment.session == session)

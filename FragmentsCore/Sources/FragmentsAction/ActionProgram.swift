@@ -13,17 +13,21 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var type: String
     /// The SF Symbol it's drawn with. Nil in a manifest from before icons; Fragments then draws its kind's.
     public var icon: String?
+    public var appBundleID: String?
+    public var startBringsAppForward: Bool?
     public var settings: [SettingSpec]
 
     public init(
         protocol: Int = Manifest.currentProtocol, name: String, chord: String, type: String, icon: String? = nil,
-        settings: [SettingSpec] = []
+        appBundleID: String? = nil, startBringsAppForward: Bool? = nil, settings: [SettingSpec] = []
     ) {
         self.protocol = `protocol`
         self.name = name
         self.chord = chord
         self.type = type
         self.icon = icon
+        self.appBundleID = appBundleID
+        self.startBringsAppForward = startBringsAppForward
         self.settings = settings
     }
 }
@@ -111,8 +115,12 @@ enum ActionProgram {
     }
 
     static func manifest<A: Action>(of action: A.Type, type: ActionType) -> Manifest {
-        Manifest(
-            name: A.name, chord: A.chord.rawValue, type: type.rawValue, icon: A.icon, settings: Settings.specs(of: A()))
+        let launch = A.self as? any LaunchAction.Type
+        return Manifest(
+            name: A.name, chord: A.chord.rawValue, type: type.rawValue, icon: A.icon,
+            appBundleID: launch.flatMap { $0.appBundleID.isEmpty ? nil : $0.appBundleID },
+            startBringsAppForward: launch?.startBringsAppForward,
+            settings: Settings.specs(of: A()))
     }
 
     /// Answers one verb. Pure apart from `perform` and `titles`, so tests drive it without a process. Each returns

@@ -28,6 +28,8 @@ public protocol RunAction: Action {
 /// the session `start` returned, which Fragments keeps in the fragment's file; ⌘D, which trashes the fragment, calls
 /// `end`.
 public protocol LaunchAction: Action {
+    static var appBundleID: String { get }
+    static var startBringsAppForward: Bool { get }
     func start(_ fragment: Fragment) throws -> Session
     /// Returns the session to keep: the same one, or the one it opened in its place.
     func attach(_ fragment: Fragment, to session: Session) throws -> Session
@@ -43,6 +45,8 @@ public protocol LaunchAction: Action {
 }
 
 extension LaunchAction {
+    public static var appBundleID: String { "" }
+    public static var startBringsAppForward: Bool { false }
     public func retitle(_ fragment: Fragment, in session: Session) throws {}
     public func titles(of fragments: [Fragment]) throws -> [Fragment.ID: String?] { [:] }
     public func end(_ fragment: Fragment, in session: Session) throws {}
