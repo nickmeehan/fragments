@@ -14,9 +14,9 @@ public final class AppModel {
         case kickoffs
         /// ⌘, in the list: every action, on or off.
         case actions
-        /// ↩ on an action, or with `dictation` a tool: the settings it declares.
+        /// ↩ on an action: the settings it declares.
         case actionSettings(String, dictation: Bool = false)
-        /// ↩ on an action or tool that didn't compile: why.
+        /// ↩ on an action that didn't compile: why.
         case actionProblem(String, dictation: Bool = false)
         /// The menu's Update item: what changed since your version; ↩ installs it.
         case update
@@ -35,14 +35,11 @@ public final class AppModel {
         case retitle(ActionRun)
         /// Tell a launch action its fragment is in the Trash, so it stops the session, staying in the list.
         case end(ActionRun)
-        /// Store one edit to an action's choices in the `actions` preference, or with `dictation` a tool's in the
-        /// `dictation` one.
+        /// Store one edit to an action's choices.
         case choose(String, ActionChoice.Change, dictation: Bool = false)
-        /// Turn a dictation tool on, which turns the others off, or off, which leaves none (`ActionCatalog.pick`).
         case chooseDictation(String, on: Bool)
         /// Show the folder your actions live in.
         case revealActions
-        /// Show the folder your dictation tools live in.
         case revealDictation
         /// Download the update and put it in place of this app, then relaunch. `installFailed` says when it can't.
         case install(Update)
@@ -139,12 +136,10 @@ public final class AppModel {
         return action(fragment.action)?.icon ?? ActionType.launch.icon
     }
 
-    /// The action called `id`, or with `dictation` the tool: a tool and an action may share a name.
     public func action(_ id: String, dictation: Bool = false) -> ActionInfo? {
         actions.first { $0.id == id && $0.isDictation == dictation }
     }
 
-    /// The tool that starts as a fragment opens; nil when none is on.
     public var dictationTool: ActionInfo? {
         actions.first { $0.isDictation && $0.on }
     }
@@ -153,7 +148,6 @@ public final class AppModel {
         actions.indices.contains(actionSelection) ? actions[actionSelection] : nil
     }
 
-    /// `o` in ⌘,: the folder the selected row's source is in.
     private var revealFolder: Command {
         selectedAction?.isDictation == true ? .revealDictation : .revealActions
     }
@@ -480,7 +474,6 @@ public final class AppModel {
             case "o": return revealFolder
             case " ":
                 guard let action = selectedAction, action.manifest != nil else { break }
-                // One dictation tool at a time: turning one on turns off the one that was.
                 if action.isDictation { return .chooseDictation(action.id, on: !action.on) }
                 return .choose(action.id, .on(!action.on))
             case "r":

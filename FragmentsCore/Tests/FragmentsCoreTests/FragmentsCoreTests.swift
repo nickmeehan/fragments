@@ -200,7 +200,6 @@ private func temporaryStore() -> FragmentStore {
         let model = makeModel()
         let language = SettingSpec(key: "language", label: "Language", kind: .choice, choices: ["fr"], optional: true)
         model.actions = ActionCatalog.resolve(
-            // An action with the same name as a tool: each keeps its own row, settings and choices.
             [
                 FoundAction(
                     id: "murmur", origin: .yours, program: URL(filePath: "/cache/actions/yours/murmur/action"),
@@ -219,15 +218,15 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.action("murmur")?.name == "Murmur Notes")
         #expect(model.action("murmur", dictation: true)?.name == "Murmur")
         model.beginCapture()
-        #expect(model.captureHints == ["⌘↩ keep", "⌘M Murmur Notes", "⌘K all", "esc discard"])  // no tool: no chord
+        #expect(model.captureHints == ["⌘↩ keep", "⌘M Murmur Notes", "⌘K all", "esc discard"])
         model.showList()
         _ = model.handle(.command(AppModel.actionsChord))
-        #expect(model.handle(.char(" ", [])) == .chooseDictation("wisprflow", on: false))  // on: space turns it off
+        #expect(model.handle(.char(" ", [])) == .chooseDictation("wisprflow", on: false))
         _ = model.handle(.down)
         #expect(model.handle(.char(" ", [])) == .chooseDictation("murmur", on: true))
         _ = model.handle(.char("r", []))
         #expect(!model.isRecording)
-        #expect(model.handle(.char("o", [])) == .revealDictation)  // its folder, not the actions'
+        #expect(model.handle(.char("o", [])) == .revealDictation)
         _ = model.handle(.enter([]))
         #expect(model.mode == .actionSettings("murmur", dictation: true))
         #expect(model.handle(.enter([])) == .choose("murmur", .setting(key: "language", value: "fr"), dictation: true))

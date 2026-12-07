@@ -186,8 +186,7 @@ final class CaptureFlowTests: XCTestCase {
 
     // MARK: Actions
 
-    /// Writes an action into the temp folder's `actions/`, as `Echo.swift` for `echo`, where the app compiles it at
-    /// launch.
+    /// Writes an action into the temp folder's `actions/`, where the app compiles it at launch.
     private func addAction(_ id: String, _ source: String) throws {
         let directory = folder.appending(path: "actions")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -260,8 +259,7 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Echo"].waitForExistence(timeout: 90), "Echo should compile and be listed")
-        // Wispr Flow, the dictation tool, is first; then Cowork and Rex, bundled; Echo is yours.
-        app.typeKey("j", modifierFlags: [])
+        app.typeKey("j", modifierFlags: [])  // Echo is yours
         app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])

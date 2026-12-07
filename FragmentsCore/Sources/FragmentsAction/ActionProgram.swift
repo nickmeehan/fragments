@@ -52,9 +52,7 @@ public struct ActionInput: Codable, Equatable, Sendable {
     }
 }
 
-/// What Fragments sends on stdin when a fragment opens with dictation (`<program> start`): there's no fragment yet.
 public struct DictationInput: Codable, Equatable, Sendable {
-    /// Only the values you changed; every other setting keeps the default the tool declares.
     public var settings: [String: String]
 
     public init(settings: [String: String] = [:]) {
@@ -152,14 +150,12 @@ enum ActionProgram {
         return try perform(action, verb, request.fragment)
     }
 
-    /// A dictation tool has no chord, so its manifest's is empty.
     static func manifest<D: DictationTool>(of tool: D.Type) -> Manifest {
         Manifest(
             name: D.name, chord: "", type: ActionType.dictation.rawValue, icon: D.icon,
             settings: Settings.specs(of: D()))
     }
 
-    /// A dictation tool's one verb, `start`, with its settings on stdin. Pure apart from `start`, like the actions'.
     static func respond<D: DictationTool>(to verb: String?, input: () -> Data, as tool: D.Type) throws -> Data? {
         if verb == "manifest" { return try ActionWire.encoder.encode(manifest(of: D.self)) }
         guard verb == ActionVerb.start.rawValue else {
@@ -214,7 +210,6 @@ enum ActionProgram {
         }
     }
 
-    /// Prints what `answer` returns and exits 0, or prints why it threw and exits 1.
     static func finish(_ answer: () throws -> Data?) -> Never {
         do {
             if let output = try answer() { FileHandle.standardOutput.write(output) }
@@ -225,7 +220,7 @@ enum ActionProgram {
         }
     }
 
-    /// Hands a link to the app that answers its scheme; `background` leaves that app behind the one in front.
+    /// Hands a link to the app that answers its scheme.
     static func open(_ url: URL, background: Bool = false) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/open")

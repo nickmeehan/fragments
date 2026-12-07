@@ -249,7 +249,7 @@ private struct FilterField: View {
     }
 }
 
-/// ⌘, in the fragments list: the dictation tools, one of them on, then every action, on or off, bundled or yours.
+/// ⌘, in the fragments list: every action, on or off, bundled or yours.
 struct ActionsView: View {
     var model: AppModel
 
@@ -287,7 +287,6 @@ struct ActionsView: View {
         .padding(16)
     }
 
-    /// Dictation tools list first (`ActionCatalog.resolve`), so each kind's heading goes before its first row.
     private func heading(before index: Int) -> Heading? {
         let action = model.actions[index]
         guard index == 0 || model.actions[index - 1].isDictation != action.isDictation else { return nil }
@@ -326,7 +325,6 @@ struct ActionsView: View {
     }
 }
 
-/// A section's title in ⌘,, with what sets its rows apart.
 private struct Heading: View {
     let title: String
     var note: String?
@@ -430,7 +428,7 @@ struct ActionSettingsView: View {
     }
 }
 
-/// ↩ on an action that didn't compile: the compiler's words, and the way to the folder it's in.
+/// ↩ on an action that didn't compile: the compiler's words, and the way to its folder.
 struct ActionProblemView: View {
     var model: AppModel
     let id: String

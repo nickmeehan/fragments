@@ -54,7 +54,7 @@ final class PanelController {
         model.beginCapture(text: text)
         show()
         if dictate { startDictationSoon() }
-        ActionHost.shared.refresh()  // picks up an action file saved since the last capture
+        ActionHost.shared.refresh()  // picks up an action saved since the last capture
     }
 
     func showList() {
@@ -93,7 +93,7 @@ final class PanelController {
         if NSApp.isActive { NSApp.hide(nil) }  // hands focus back to whatever was in front
     }
 
-    /// A tool types into the focused field, so the editor must be first responder before the tool starts.
+    /// Wispr types into the focused field, so the editor must be first responder before the trigger fires.
     private func startDictationSoon() {
         guard Prefs.dictationAllowed, let tool = model.dictationTool else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ActionHost.shared.startDictation(tool) }

@@ -1,7 +1,6 @@
 import Foundation
 
-/// An action or dictation tool file Fragments found, bundled in the app or in `~/.fragments/actions/` or
-/// `~/.fragments/dictation/`, and what building it gave.
+/// An action Fragments found, bundled in the app or yours, and what building it gave.
 public struct FoundAction: Equatable, Sendable {
     public enum Origin: String, Sendable {
         case bundled, yours
@@ -13,7 +12,6 @@ public struct FoundAction: Equatable, Sendable {
         case built(Manifest)
     }
 
-    /// The file's name, lowercased and without `.swift` (`id(ofFile:)`): what fragments and your choices call it.
     public var id: String
     public var origin: Origin
     public var program: URL
@@ -26,7 +24,6 @@ public struct FoundAction: Equatable, Sendable {
         self.build = build
     }
 
-    /// `Rex.swift` is `rex`, so a fragment that says `action: rex` finds it.
     public static func id(ofFile name: String) -> String {
         (name as NSString).deletingPathExtension.lowercased()
     }
@@ -64,8 +61,6 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var problem: String?
     /// Only the values you changed; the action supplies its own defaults for the rest.
     public var settings: [String: String]
-    /// A dictation tool, from a dictation folder: it starts as a fragment opens rather than on a chord, and only one
-    /// is on.
     public var isDictation = false
 
     /// The capture footer's entry: `⌘⌥↩ Cowork`.
@@ -177,27 +172,21 @@ public enum ActionCatalog {
         reserved[chord] ?? actions.first { $0.id != id && $0.on && $0.chord == chord }?.name
     }
 
-    /// The dictation tool a fragment opens with until you turn one on or off.
     public static let defaultDictation = "wisprflow"
 
-    /// The tool that starts as a fragment opens: the one saved on; else, until you've turned any on or off, the
-    /// default. Nil is none.
     public static func picked(in dictation: [String: ActionChoice]) -> String? {
         if let on = dictation.first(where: { $0.value.on == true }) { return on.key }
         return dictation.values.contains { $0.on != nil } ? nil : defaultDictation
     }
 
-    /// Your dictation choices after space on a tool in ⌘,: on turns every other off, so at most one is ever on; off
-    /// leaves none. Settings stay as they were.
     public static func pick(_ id: String, on: Bool, in dictation: [String: ActionChoice]) -> [String: ActionChoice] {
         var choices = dictation.mapValues { ActionChoice(settings: $0.settings) }
         choices[id, default: ActionChoice()].on = on
         return choices.filter { $0.value != ActionChoice() }
     }
 
-    /// The dictation tools (`tools`, with your `dictation` choices), then the actions (`found`, with `choices`); within
-    /// each, bundled ones first, then yours, in file order. One of yours replaces a bundled one with the same id. An
-    /// earlier action that is on keeps a chord a later one also wants. Of the tools, only `picked(in:)` is on.
+    /// Bundled actions first, then yours, each in folder order; one of yours replaces a bundled action with the
+    /// same id. An earlier action that is on keeps a chord a later one also wants.
     public static func resolve(
         _ found: [FoundAction], tools: [FoundAction] = [], choices: [String: ActionChoice],
         dictation: [String: ActionChoice] = [:]
@@ -229,7 +218,6 @@ public enum ActionCatalog {
             + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
     }
 
-    /// `picked` is the tool that's on, for a tool; an action ignores it.
     private static func describe(
         _ action: FoundAction, choice: ActionChoice, isDictation: Bool, picked: String? = nil
     ) -> ActionInfo {
@@ -275,7 +263,6 @@ public enum ActionCatalog {
         return nil
     }
 
-    /// The folder says what it is, so a file in the other kind's folder says where it goes instead.
     private static func folderProblem(_ manifest: Manifest, isDictation: Bool) -> String? {
         switch (isDictation, manifest.type == ActionType.dictation.rawValue) {
         case (true, false): "It's an action, not a dictation tool: it goes in ~/.fragments/actions."

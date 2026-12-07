@@ -29,7 +29,6 @@ enum Snapshot {
                 _ = model.handle(.escape)
                 _ = model.handle(.command(AppModel.actionsChord))
                 try await capture("actions", into: directory, panel: panel)
-                // Dictation tools list first and take no chord: record on the first action.
                 let tools = model.actions.filter(\.isDictation).count
                 for _ in 0..<tools { _ = model.handle(.down) }
                 _ = model.handle(.char("r", []))

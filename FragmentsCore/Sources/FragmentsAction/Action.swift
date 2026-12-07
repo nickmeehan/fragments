@@ -52,16 +52,10 @@ extension LaunchAction {
     public func end(_ fragment: Fragment, in session: Session) throws {}
 }
 
-/// Starts a dictation tool as a fragment opens, so you can talk instead of type: what the tool hears lands in the
-/// fragment. It takes no chord, and ⌘, keeps one on at a time. Write one as a type with `@main` in a file of its own
-/// in `~/.fragments/dictation/`, apart from the actions; Fragments compiles it and runs it as its own program.
 public protocol DictationTool {
-    /// What ⌘, shows: `Wispr Flow`.
     static var name: String { get }
-    /// The SF Symbol drawn beside it in ⌘,. Leave it out for a microphone.
     static var icon: String { get }
     init()
-    /// The panel is up and its editor has focus: start listening, and return. Fragments doesn't wait for the words.
     func start() throws
 }
 
@@ -76,7 +70,6 @@ extension DictationTool {
         }
     }
 
-    /// Opens a link without bringing its app forward, so the editor keeps focus and the tool types into it.
     public func openInBackground(_ url: URL) throws {
         try ActionProgram.open(url, background: true)
     }
@@ -96,8 +89,7 @@ public struct Chord: Equatable, Sendable, ExpressibleByStringLiteral {
 public enum ActionType: String, Codable, Sendable {
     case open, run, launch, dictation
 
-    /// The icon of an action of this kind that names none: out of the app, done in a flash, back to it with ↩, or
-    /// listening.
+    /// The icon of an action of this kind that names none: out of the app, done in a flash, or back to it with ↩.
     public var icon: String {
         switch self {
         case .open: "arrow.up.forward.app"

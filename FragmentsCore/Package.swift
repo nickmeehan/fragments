@@ -10,8 +10,6 @@ let package = Package(
         // with the user's swiftc, so it must build alone.
         .target(name: "FragmentsAction"),
         .target(name: "FragmentsCore", dependencies: ["FragmentsAction"]),
-        // The bundled actions and dictation tools, one file each, exactly as yours in ~/.fragments/actions and
-        // ~/.fragments/dictation look.
         .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
         .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Rex.swift"]),
         .executableTarget(

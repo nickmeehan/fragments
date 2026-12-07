@@ -3,16 +3,13 @@ import FragmentsCore
 
 /// Settings keys shared by SettingsView (@AppStorage) and the launch code. Environment variables override
 /// the folder, dictation and action choices so tests and scripts never touch real data, preferences or Wispr Flow.
-/// Only what you changed is stored; everything else is a default, so a later change to a default reaches you.
 enum Prefs {
     static let fragmentsDir = "fragmentsDir"
     static let dictateStartHotKey = "dictateStartHotKey"
     static let quietStartHotKey = "quietStartHotKey"
     static let listHotKey = "listHotKey"
-    /// What you chose per action in ⌘,, as JSON: `{"remind": {"on": true}}`.
+    /// What you chose per action in ⌘, Actions, as JSON: `{"remind": {"on": true}}`.
     static let actions = "actions"
-    /// What you chose per dictation tool in ⌘,, the same way: `{"murmur": {"on": true}}`. The one on starts as a
-    /// fragment opens (`ActionCatalog.picked`).
     static let dictation = "dictation"
     /// The newest version a notification has told you about, so each is announced once.
     static let announcedUpdate = "announcedUpdate"
@@ -41,17 +38,14 @@ enum Prefs {
         return URL(filePath: (path as NSString).expandingTildeInPath)
     }
 
-    /// `FRAGMENTS_NO_DICTATION` (UI tests, renders): no dictation tool starts, so a test never sets off yours.
     static var dictationAllowed: Bool {
         ProcessInfo.processInfo.environment["FRAGMENTS_NO_DICTATION"] == nil
     }
 
     /// `FRAGMENTS_CHOICES_IN_MEMORY` (UI tests): choices last only for this launch, so a test never changes yours.
-    /// Keyed by `actions` and `dictation`, like the defaults they stand in for.
     @MainActor private static var choicesInMemory: [String: String]? =
         ProcessInfo.processInfo.environment["FRAGMENTS_CHOICES_IN_MEMORY"] == nil ? nil : [:]
 
-    /// `actions` or `dictation`: what you chose, by id.
     @MainActor private static func choices(_ key: String) -> [String: ActionChoice] {
         let json = choicesInMemory.map { $0[key] ?? "{}" } ?? string(key)
         return (try? ActionWire.decoder.decode([String: ActionChoice].self, from: Data(json.utf8))) ?? [:]
@@ -60,7 +54,6 @@ enum Prefs {
     @MainActor static var actionChoices: [String: ActionChoice] { choices(actions) }
     @MainActor static var dictationChoices: [String: ActionChoice] { choices(dictation) }
 
-    /// Stores `actions` or `dictation` as `change` leaves them; ActionHost re-resolves on the defaults change.
     @MainActor static func updateChoices(
         _ key: String, _ change: ([String: ActionChoice]) -> [String: ActionChoice]
     ) {
@@ -75,7 +68,7 @@ enum Prefs {
         UserDefaults.standard.set(text, forKey: key)
     }
 
-    /// Changes one action's choices, or with `dictation` one tool's.
+    /// Changes one action's choices and stores them; ActionHost re-resolves on the defaults change.
     @MainActor static func updateChoice(
         for id: String, dictation: Bool = false, _ change: (inout ActionChoice) -> Void
     ) {

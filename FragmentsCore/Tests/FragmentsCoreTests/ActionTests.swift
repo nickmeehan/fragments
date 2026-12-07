@@ -64,7 +64,6 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
         perform: ActionProgram.launch)
 }
 
-/// A dictation tool with a setting, the way someone would write one. `start` throws what it saw, so a test can read it.
 private struct Listen: DictationTool {
     static let name = "Listen"
 

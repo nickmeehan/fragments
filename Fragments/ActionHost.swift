@@ -2,8 +2,8 @@ import AppKit
 import FragmentsCore
 import Observation
 
-/// Finds the action and dictation tool files, compiles the ones that changed with the user's swiftc, and runs an
-/// action's program when its chord is pressed, and the picked tool's as a fragment opens. Which actions capture offers is Core's decision (`ActionCatalog`); this is
+/// Finds the actions, compiles the ones whose source changed with the user's swiftc, and runs an action's
+/// program when its chord is pressed. Which actions capture offers is Core's decision (`ActionCatalog`); this is
 /// the file and process work around it.
 @MainActor @Observable
 final class ActionHost {
@@ -24,12 +24,8 @@ final class ActionHost {
 
     /// `~/.fragments/actions`, or under `FRAGMENTS_DIR` when that is set.
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
-    /// `~/.fragments/dictation`: the dictation tools live apart from the actions, and compile apart too.
     static var yoursDictationDirectory: URL { Prefs.fragmentsDirectory.appending(path: "dictation") }
 
-    /// `name` is `actions` or `dictation`: the bundled folder in the app, yours, and the cache are each named for it.
-    /// shortcut: each kind compiles the action library into its own cache, so a new library compiles twice; share
-    /// one when that wait shows.
     private func locations(_ name: String, yours: URL) -> ActionFolders {
         let resources = Bundle.main.resourceURL
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -71,8 +67,6 @@ final class ActionHost {
         onChange?(actions)
     }
 
-    /// Runs the picked tool's `start` as a fragment opens, with your settings for it. Quiet when it fails: the fragment
-    /// is open either way, and you can type.
     func startDictation(_ tool: ActionInfo) {
         let input = (try? ActionWire.encoder.encode(DictationInput(settings: tool.settings))) ?? Data()
         Task.detached(priority: .userInitiated) {
@@ -131,7 +125,6 @@ final class ActionHost {
         alert.runModal()
     }
 
-    /// Shows `ActionHost.yoursDirectory` or `yoursDictationDirectory`, made first if you have none yet.
     func reveal(_ directory: URL) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         _ = NSWorkspace.shared.open(directory)
@@ -160,7 +153,6 @@ struct ActionFolders: Sendable {
     let yours: URL
     let cache: URL
 
-    /// One action's file: `Rex.swift`, which is `rex`.
     private struct Source {
         let file: URL
         let origin: FoundAction.Origin
@@ -174,7 +166,7 @@ struct ActionFolders: Sendable {
         Shell.run(["xcrun", "swiftc", "--version"]).output
     }
 
-    /// Every action file, with the ones already current marked built and the rest marked building.
+    /// Every action, with the ones already current marked built and the rest marked building.
     func scan(compiler: String) -> [FoundAction] {
         sources().map { source in
             FoundAction(
@@ -197,7 +189,6 @@ struct ActionFolders: Sendable {
         }
     }
 
-    /// The `.swift` files directly in each folder; anything else there, a folder too, isn't an action.
     private func sources() -> [Source] {
         func list(_ directory: URL?, _ origin: FoundAction.Origin) -> [Source] {
             directory.map { swiftFiles(in: $0).map { Source(file: $0, origin: origin) } } ?? []
