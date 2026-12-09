@@ -195,7 +195,8 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertNotNil(resume.flatMap { UUID(uuidString: String($0)) }, "Claude's conversation in \(contents)")
         let log = try String(contentsOf: folder.appending(path: "rex.log"), encoding: .utf8)
         XCTAssertTrue(log.hasPrefix("new frag-\(file.dropLast(3)) --cwd \(folder.path) "), log)
-        XCTAssertTrue(log.contains("'--effort' 'high' '--' 'say hello'"), log)
+        XCTAssertTrue(log.contains(" FRAGMENT_EFFORT=high "), log)
+        XCTAssertTrue(log.contains(" FRAGMENT_TEXT=say hello "), log)
         XCTAssertTrue(log.hasSuffix("-C c1 do session.select session_id=session:new\n"), log)
 
         app = launch(arguments: ["--list"])
