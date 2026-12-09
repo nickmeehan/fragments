@@ -646,6 +646,21 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.selection == 0)
     }
 
+    @Test func tTitlesTheSelectedRowWhenTheFilterFieldWritesBackItsText() throws {
+        let model = makeModel()
+        try model.store.save(Fragment(id: "20260101-000001-0000", text: "buy stamps"))
+        try model.store.save(Fragment(id: "20260101-000002-0000", text: "the list of venues"))
+        model.showList()
+        #expect(model.handle(.down) == .handled)
+        #expect(model.handle(.command(AppModel.titleChord)) == .handled)
+        model.setListFilter("")
+        #expect(model.selection == 1)
+        model.titleDraft = "Errand"
+        #expect(model.handle(.enter([])) == .handled)
+        let titles = Dictionary(uniqueKeysWithValues: try model.store.all().map { ($0.id, $0.title) })
+        #expect(titles == ["20260101-000001-0000": "Errand", "20260101-000002-0000": nil])
+    }
+
     /// ⌘D trashes the selected fragment. A launched one's action hears about it so it can stop the session; a note, or a
     /// launch whose action is gone, just goes.
     @Test func commandDTrashesAndTellsTheLaunchActionToEnd() throws {

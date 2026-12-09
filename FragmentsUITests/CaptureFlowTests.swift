@@ -99,6 +99,53 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "first thought")
     }
 
+    func testCommandTTitlesTheRowUnderTheCursor() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, text) in ["first thought", "second thought"].enumerated() {
+            try "---\nid: 20260101-00000\(index)-0000\naction: keep\n---\n\n\(text)\n"
+                .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
+        }
+        let app = launch(arguments: ["--list"])
+        XCTAssertTrue(app.staticTexts["second thought"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["filter"].waitForExistence(timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
+        app.typeText("Errand")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Errand"].waitForExistence(timeout: 3))
+        XCTAssertTrue(waitForFile("20260101-000000-0000.md", containing: "title: Errand"), "the second row is titled")
+        XCTAssertTrue(app.staticTexts["second thought"].exists, "the first row keeps its text")
+        XCTAssertFalse(
+            try String(contentsOf: folder.appending(path: "20260101-000001-0000.md"), encoding: .utf8)
+                .contains("title:"))
+    }
+
+    func testTheCursorStaysOnItsRowAfterACancelledTitleAndAnOpenedNote() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, text) in ["first thought", "second thought", "third thought"].enumerated() {
+            try "---\nid: 20260101-00000\(index)-0000\naction: keep\n---\n\n\(text)\n"
+                .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
+        }
+        let app = launch(arguments: ["--list"])
+        XCTAssertTrue(app.staticTexts["third thought"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["filter"].waitForExistence(timeout: 3))
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.textFields["title"].waitForNonExistence(timeout: 3))
+        app.typeKey(.return, modifierFlags: [])
+        let editor = app.textViews["draft"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertEqual(editor.value as? String, "second thought", "a cancelled ⌘T leaves the cursor on its row")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["third thought"].waitForExistence(timeout: 3))
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertEqual(editor.value as? String, "second thought", "coming back from a note leaves the cursor on it")
+    }
+
     /// A stand-in for `rex` that logs each call to `rex.log` and answers like Rex: a new session, a live one for
     /// `session inspect`, the file `sessions` for `session ls`, one connected app, and a select that works.
     private func addFakeRex() throws {

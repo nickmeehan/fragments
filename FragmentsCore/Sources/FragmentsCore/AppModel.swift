@@ -189,6 +189,7 @@ public final class AppModel {
 
     /// The list's filter field writes here; a new filter starts again at the top.
     public func setListFilter(_ text: String) {
+        guard text != listFilter else { return }
         listFilter = text
         selection = 0
     }
