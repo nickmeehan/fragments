@@ -10,9 +10,11 @@ let package = Package(
         // with the user's swiftc, so it must build alone.
         .target(name: "FragmentsAction"),
         .target(name: "FragmentsCore", dependencies: ["FragmentsAction"]),
-        // The bundled actions, one folder each, exactly as a folder of yours in ~/.fragments/actions looks.
-        .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions/cowork"),
-        .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions/rex"),
-        .testTarget(name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex"]),
+        .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
+        .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Rex.swift"]),
+        .executableTarget(
+            name: "WisprFlow", dependencies: ["FragmentsAction"], path: "Dictation", sources: ["WisprFlow.swift"]),
+        .testTarget(
+            name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex", "WisprFlow"]),
     ]
 )

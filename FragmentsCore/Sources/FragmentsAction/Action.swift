@@ -52,6 +52,29 @@ extension LaunchAction {
     public func end(_ fragment: Fragment, in session: Session) throws {}
 }
 
+public protocol DictationTool {
+    static var name: String { get }
+    static var icon: String { get }
+    init()
+    func start() throws
+}
+
+extension DictationTool {
+    public static var icon: String { ActionType.dictation.icon }
+
+    public static func main() {
+        ActionProgram.finish {
+            try ActionProgram.respond(
+                to: CommandLine.arguments.dropFirst().first,
+                input: { FileHandle.standardInput.readDataToEndOfFile() }, as: Self.self)
+        }
+    }
+
+    public func openInBackground(_ url: URL) throws {
+        try ActionProgram.open(url, background: true)
+    }
+}
+
 /// A key combination written the way Settings writes hotkeys: `cmd+option+return`, `cmd+r`, `cmd+1`.
 /// Fragments checks it when it loads the action, so a typo shows up in its Actions view rather than here.
 public struct Chord: Equatable, Sendable, ExpressibleByStringLiteral {
@@ -64,7 +87,7 @@ public struct Chord: Equatable, Sendable, ExpressibleByStringLiteral {
 
 /// The interaction types, as the manifest names them.
 public enum ActionType: String, Codable, Sendable {
-    case open, run, launch
+    case open, run, launch, dictation
 
     /// The icon of an action of this kind that names none: out of the app, done in a flash, or back to it with ↩.
     public var icon: String {
@@ -72,6 +95,7 @@ public enum ActionType: String, Codable, Sendable {
         case .open: "arrow.up.forward.app"
         case .run: "bolt"
         case .launch: "arrow.uturn.backward.square"
+        case .dictation: "mic"
         }
     }
 }

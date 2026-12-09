@@ -15,9 +15,9 @@ public final class AppModel {
         /// ⌘, in the list: every action, on or off.
         case actions
         /// ↩ on an action: the settings it declares.
-        case actionSettings(String)
+        case actionSettings(String, dictation: Bool = false)
         /// ↩ on an action that didn't compile: why.
-        case actionProblem(String)
+        case actionProblem(String, dictation: Bool = false)
         /// The menu's Update item: what changed since your version; ↩ installs it.
         case update
     }
@@ -35,10 +35,12 @@ public final class AppModel {
         case retitle(ActionRun)
         /// Tell a launch action its fragment is in the Trash, so it stops the session, staying in the list.
         case end(ActionRun)
-        /// Store one edit to an action's choices in the `actions` preference.
-        case choose(String, ActionChoice.Change)
+        /// Store one edit to an action's choices.
+        case choose(String, ActionChoice.Change, dictation: Bool = false)
+        case chooseDictation(String, on: Bool)
         /// Show the folder your actions live in.
         case revealActions
+        case revealDictation
         /// Download the update and put it in place of this app, then relaunch. `installFailed` says when it can't.
         case install(Update)
     }
@@ -104,7 +106,7 @@ public final class AppModel {
 
     /// The footer with only the first `actionLimit` actions, for when they don't all fit; ⌘K lists the rest.
     public func captureHints(actionLimit: Int?) -> [String] {
-        let hints = actions.filter(\.on).map(\.hint)
+        let hints = actions.filter { $0.on && !$0.isDictation }.map(\.hint)
         return ["⌘↩ keep"] + hints.prefix(actionLimit ?? hints.count) + ["⌘K all", "esc discard"]
     }
 
@@ -131,11 +133,23 @@ public final class AppModel {
     /// The icon on a fragment's row: a note, or the icon of the action ↩ comes back to (a launch's, if it's gone).
     public func icon(for fragment: Fragment) -> String {
         guard fragment.session != nil else { return "note.text" }
-        return actions.first { $0.id == fragment.action }?.icon ?? ActionType.launch.icon
+        return action(fragment.action)?.icon ?? ActionType.launch.icon
+    }
+
+    public func action(_ id: String, dictation: Bool = false) -> ActionInfo? {
+        actions.first { $0.id == id && $0.isDictation == dictation }
+    }
+
+    public var dictationTool: ActionInfo? {
+        actions.first { $0.isDictation && $0.on }
     }
 
     public var selectedAction: ActionInfo? {
         actions.indices.contains(actionSelection) ? actions[actionSelection] : nil
+    }
+
+    private var revealFolder: Command {
+        selectedAction?.isDictation == true ? .revealDictation : .revealActions
     }
 
     public func beginCapture(text: String = "") {
@@ -224,7 +238,9 @@ public final class AppModel {
         case .detail(let id): return handleDetail(key, id: id)
         case .kickoffs: return handleKickoffs(key)
         case .actions: return isRecording ? handleRecording(key) : handleActions(key)
-        case .actionSettings(let id): return isEditingSetting ? handleEditing(key, id: id) : handleSettings(key, id: id)
+        case .actionSettings(let id, let dictation):
+            return isEditingSetting
+                ? handleEditing(key, id: id, dictation: dictation) : handleSettings(key, id: id, dictation: dictation)
         case .actionProblem: return handleProblem(key)
         case .update: return handleUpdate(key)
         }
@@ -278,7 +294,7 @@ public final class AppModel {
             let offered = kickoffs
             guard offered.indices.contains(kickoffSelection) else { return .handled }
             let id = offered[kickoffSelection].id
-            return actions.first { $0.id == id }.map { start($0) } ?? .handled
+            return action(id).map { start($0) } ?? .handled
         case .enter:
             break
         default:
@@ -447,20 +463,21 @@ public final class AppModel {
             if action.manifest != nil {
                 settingSelection = 0
                 isEditingSetting = false
-                mode = .actionSettings(action.id)
+                mode = .actionSettings(action.id, dictation: action.isDictation)
             } else if action.didNotCompile {
-                mode = .actionProblem(action.id)
+                mode = .actionProblem(action.id, dictation: action.isDictation)
             }
         case .char(let character, let modifiers) where modifiers.isEmpty:
             switch character {
             case "j": moveAction(1)
             case "k": moveAction(-1)
-            case "o": return .revealActions
+            case "o": return revealFolder
             case " ":
                 guard let action = selectedAction, action.manifest != nil else { break }
+                if action.isDictation { return .chooseDictation(action.id, on: !action.on) }
                 return .choose(action.id, .on(!action.on))
             case "r":
-                guard selectedAction?.manifest != nil else { break }
+                guard let action = selectedAction, action.manifest != nil, !action.isDictation else { break }
                 isRecording = true
                 recordingProblem = nil
             default: break
@@ -502,15 +519,13 @@ public final class AppModel {
 
     // MARK: An action's settings
 
-    private func settings(of id: String) -> (ActionInfo, [SettingSpec])? {
-        guard let action = actions.first(where: { $0.id == id }), let specs = action.manifest?.settings else {
-            return nil
-        }
+    private func settings(of id: String, dictation: Bool) -> (ActionInfo, [SettingSpec])? {
+        guard let action = action(id, dictation: dictation), let specs = action.manifest?.settings else { return nil }
         return (action, specs)
     }
 
-    private func handleSettings(_ key: Key, id: String) -> Command {
-        guard let (action, specs) = settings(of: id) else {
+    private func handleSettings(_ key: Key, id: String, dictation: Bool) -> Command {
+        guard let (action, specs) = settings(of: id, dictation: dictation) else {
             mode = .actions  // it stopped compiling while its settings were open
             return .handled
         }
@@ -530,12 +545,12 @@ public final class AppModel {
                 settingDraft = action.settings[spec.key] ?? ""
                 isEditingSetting = true
             case .toggle:
-                return choose(id, spec, current == "true" ? "false" : "true")
+                return choose(action, spec, current == "true" ? "false" : "true")
             case .choice:
                 let options = (spec.optional ? [""] : []) + (spec.choices ?? [])
                 guard !options.isEmpty else { break }
                 let next = options[((options.firstIndex(of: current) ?? -1) + 1) % options.count]
-                return choose(id, spec, next)
+                return choose(action, spec, next)
             }
         default:
             break
@@ -543,29 +558,33 @@ public final class AppModel {
         return .handled
     }
 
-    private func handleEditing(_ key: Key, id: String) -> Command {
+    private func handleEditing(_ key: Key, id: String, dictation: Bool) -> Command {
         switch key {
         case .escape:
             isEditingSetting = false
             return .handled
         case .enter:
             isEditingSetting = false
-            guard let (_, specs) = settings(of: id), specs.indices.contains(settingSelection) else { return .handled }
-            return choose(id, specs[settingSelection], settingDraft)
+            guard let (action, specs) = settings(of: id, dictation: dictation),
+                specs.indices.contains(settingSelection)
+            else { return .handled }
+            return choose(action, specs[settingSelection], settingDraft)
         default:
             return .ignored  // typing goes to the field
         }
     }
 
     /// A value equal to the action's default is stored as unset, so a later change to the default reaches you.
-    private func choose(_ id: String, _ spec: SettingSpec, _ value: String) -> Command {
-        .choose(id, .setting(key: spec.key, value: value == spec.defaultValue ? nil : value))
+    private func choose(_ action: ActionInfo, _ spec: SettingSpec, _ value: String) -> Command {
+        .choose(
+            action.id, .setting(key: spec.key, value: value == spec.defaultValue ? nil : value),
+            dictation: action.isDictation)
     }
 
     private func handleProblem(_ key: Key) -> Command {
         switch key {
         case .escape: mode = .actions
-        case .char("o", []): return .revealActions
+        case .char("o", []): return revealFolder
         default: break
         }
         return .handled

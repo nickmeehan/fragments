@@ -5,7 +5,6 @@ struct SettingsView: View {
     @AppStorage(Prefs.dictateStartHotKey) private var dictateStartHotKey = Prefs.Default.dictateStartHotKey
     @AppStorage(Prefs.listHotKey) private var listHotKey = Prefs.Default.listHotKey
     @AppStorage(Prefs.quietStartHotKey) private var quietStartHotKey = Prefs.Default.quietStartHotKey
-    @AppStorage(Prefs.dictation) private var dictation = true
 
     var body: some View {
         Form {
@@ -20,8 +19,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Dictation") {
-                Toggle("Start Wispr Flow hands-free when a fragment opens", isOn: $dictation)
-                Text("Uses Wispr Flow's wispr-flow://start-hands-free URL, so Wispr Flow must be running.")
+                Text("Pick the tool that starts as a fragment opens, or none, with ⌘, in the fragments list.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

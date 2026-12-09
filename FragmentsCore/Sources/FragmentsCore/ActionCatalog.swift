@@ -1,6 +1,6 @@
 import Foundation
 
-/// An action folder Fragments found, bundled in the app or in `~/.fragments/actions/`, and what building it gave.
+/// An action Fragments found, bundled in the app or yours, and what building it gave.
 public struct FoundAction: Equatable, Sendable {
     public enum Origin: String, Sendable {
         case bundled, yours
@@ -12,7 +12,6 @@ public struct FoundAction: Equatable, Sendable {
         case built(Manifest)
     }
 
-    /// The folder's name.
     public var id: String
     public var origin: Origin
     public var program: URL
@@ -23,6 +22,10 @@ public struct FoundAction: Equatable, Sendable {
         self.origin = origin
         self.program = program
         self.build = build
+    }
+
+    public static func id(ofFile name: String) -> String {
+        (name as NSString).deletingPathExtension.lowercased()
     }
 }
 
@@ -58,6 +61,7 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var problem: String?
     /// Only the values you changed; the action supplies its own defaults for the rest.
     public var settings: [String: String]
+    public var isDictation = false
 
     /// The capture footer's entry: `⌘⌥↩ Cowork`.
     public var hint: String {
@@ -168,17 +172,32 @@ public enum ActionCatalog {
         reserved[chord] ?? actions.first { $0.id != id && $0.on && $0.chord == chord }?.name
     }
 
+    public static let defaultDictation = "wisprflow"
+
+    public static func picked(in dictation: [String: ActionChoice]) -> String? {
+        if let on = dictation.first(where: { $0.value.on == true }) { return on.key }
+        return dictation.values.contains { $0.on != nil } ? nil : defaultDictation
+    }
+
+    public static func pick(_ id: String, on: Bool, in dictation: [String: ActionChoice]) -> [String: ActionChoice] {
+        var choices = dictation.mapValues { ActionChoice(settings: $0.settings) }
+        choices[id, default: ActionChoice()].on = on
+        return choices.filter { $0.value != ActionChoice() }
+    }
+
     /// Bundled actions first, then yours, each in folder order; one of yours replaces a bundled action with the
     /// same id. An earlier action that is on keeps a chord a later one also wants.
-    public static func resolve(_ found: [FoundAction], choices: [String: ActionChoice]) -> [ActionInfo] {
-        let yours = Dictionary(found.filter { $0.origin == .yours }.map { ($0.id, $0) }) { first, _ in first }
-        let bundled = found.filter { $0.origin == .bundled }.sorted { $0.id < $1.id }
-        let ordered =
-            bundled.map { yours[$0.id] ?? $0 }
-            + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
+    public static func resolve(
+        _ found: [FoundAction], tools: [FoundAction] = [], choices: [String: ActionChoice],
+        dictation: [String: ActionChoice] = [:]
+    ) -> [ActionInfo] {
+        let picked = picked(in: dictation)
+        let resolvedTools = ordered(tools).map { tool in
+            describe(tool, choice: dictation[tool.id] ?? ActionChoice(), isDictation: true, picked: picked)
+        }
         var taken = reserved
-        return ordered.map { action in
-            var info = describe(action, choice: choices[action.id] ?? ActionChoice())
+        let resolved = ordered(found).map { action in
+            var info = describe(action, choice: choices[action.id] ?? ActionChoice(), isDictation: false)
             if info.on, let chord = info.chord {
                 if let owner = taken[chord] {
                     info.on = false
@@ -189,12 +208,23 @@ public enum ActionCatalog {
             }
             return info
         }
+        return resolvedTools + resolved
     }
 
-    private static func describe(_ action: FoundAction, choice: ActionChoice) -> ActionInfo {
+    private static func ordered(_ found: [FoundAction]) -> [FoundAction] {
+        let yours = Dictionary(found.filter { $0.origin == .yours }.map { ($0.id, $0) }) { first, _ in first }
+        let bundled = found.filter { $0.origin == .bundled }.sorted { $0.id < $1.id }
+        return bundled.map { yours[$0.id] ?? $0 }
+            + found.filter { $0.origin == .yours && !bundled.map(\.id).contains($0.id) }.sorted { $0.id < $1.id }
+    }
+
+    private static func describe(
+        _ action: FoundAction, choice: ActionChoice, isDictation: Bool, picked: String? = nil
+    ) -> ActionInfo {
         var info = ActionInfo(
             id: action.id, name: action.id, origin: action.origin, program: action.program, manifest: nil,
-            isBuilding: false, chord: nil, on: false, problem: nil, settings: choice.settings ?? [:])
+            isBuilding: false, chord: nil, on: false, problem: nil, settings: choice.settings ?? [:],
+            isDictation: isDictation)
         let wanted = choice.on ?? (action.origin == .yours || onByDefault.contains(action.id))
         switch action.build {
         case .building:
@@ -204,8 +234,12 @@ public enum ActionCatalog {
         case .built(let manifest):
             info.manifest = manifest
             info.name = manifest.name
-            if let problem = problem(with: manifest) {
+            if let problem = problem(with: manifest) ?? folderProblem(manifest, isDictation: info.isDictation) {
                 info.problem = problem
+                break
+            }
+            if isDictation {
+                info.on = action.id == picked
                 break
             }
             let written = choice.chord.flatMap { $0.isEmpty ? nil : $0 } ?? manifest.chord
@@ -227,6 +261,14 @@ public enum ActionCatalog {
             return "This version of Fragments can't run “\(manifest.type)” actions yet."
         }
         return nil
+    }
+
+    private static func folderProblem(_ manifest: Manifest, isDictation: Bool) -> String? {
+        switch (isDictation, manifest.type == ActionType.dictation.rawValue) {
+        case (true, false): "It's an action, not a dictation tool: it goes in ~/.fragments/actions."
+        case (false, true): "It's a dictation tool: it goes in ~/.fragments/dictation."
+        default: nil
+        }
     }
 
     /// Nil when the chord can be bound. Reserved chords are reported later with their owner, like any clash.

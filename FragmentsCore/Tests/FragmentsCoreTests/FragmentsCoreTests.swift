@@ -196,6 +196,42 @@ private func temporaryStore() -> FragmentStore {
         return model
     }
 
+    @Test func spacePicksOneDictationToolWhichTakesNoChord() {
+        let model = makeModel()
+        let language = SettingSpec(key: "language", label: "Language", kind: .choice, choices: ["fr"], optional: true)
+        model.actions = ActionCatalog.resolve(
+            [
+                FoundAction(
+                    id: "murmur", origin: .yours, program: URL(filePath: "/cache/actions/yours/murmur/action"),
+                    build: .built(Manifest(name: "Murmur Notes", chord: "cmd+m", type: "run")))
+            ],
+            tools: [
+                FoundAction(
+                    id: "wisprflow", origin: .bundled, program: URL(filePath: "/cache/bundled/wisprflow/action"),
+                    build: .built(Manifest(name: "Wispr Flow", chord: "", type: "dictation"))),
+                FoundAction(
+                    id: "murmur", origin: .yours, program: URL(filePath: "/cache/yours/murmur/action"),
+                    build: .built(Manifest(name: "Murmur", chord: "", type: "dictation", settings: [language]))),
+            ],
+            choices: [:])
+        #expect(model.dictationTool?.id == "wisprflow")
+        #expect(model.action("murmur")?.name == "Murmur Notes")
+        #expect(model.action("murmur", dictation: true)?.name == "Murmur")
+        model.beginCapture()
+        #expect(model.captureHints == ["⌘↩ keep", "⌘M Murmur Notes", "⌘K all", "esc discard"])
+        model.showList()
+        _ = model.handle(.command(AppModel.actionsChord))
+        #expect(model.handle(.char(" ", [])) == .chooseDictation("wisprflow", on: false))
+        _ = model.handle(.down)
+        #expect(model.handle(.char(" ", [])) == .chooseDictation("murmur", on: true))
+        _ = model.handle(.char("r", []))
+        #expect(!model.isRecording)
+        #expect(model.handle(.char("o", [])) == .revealDictation)
+        _ = model.handle(.enter([]))
+        #expect(model.mode == .actionSettings("murmur", dictation: true))
+        #expect(model.handle(.enter([])) == .choose("murmur", .setting(key: "language", value: "fr"), dictation: true))
+    }
+
     @Test func keepSavesAndCloses() throws {
         let model = makeModel()
         model.draft = "  remember the milk \n"

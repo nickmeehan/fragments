@@ -5,6 +5,7 @@ import Testing
 @testable import FragmentsAction
 @testable import FragmentsCore
 @testable import Rex
+@testable import WisprFlow
 
 /// An action with one setting of every kind, the way someone would write it in ~/.fragments/actions.
 private struct Remind: RunAction {
@@ -61,6 +62,48 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
     return try ActionProgram.respond(
         to: "titles", input: { data }, as: Ticket.self, type: .launch, titles: ActionProgram.titles,
         perform: ActionProgram.launch)
+}
+
+private struct Listen: DictationTool {
+    static let name = "Listen"
+
+    struct Started: Error, Equatable {
+        let language: String
+    }
+
+    @Setting("Language", choices: ["en", "fr"]) var language = "en"
+
+    func start() throws { throw Started(language: language) }
+}
+
+@Suite struct DictationProgramTests {
+    @Test func theManifestHasNoChordAndAMicrophone() {
+        let manifest = ActionProgram.manifest(of: Listen.self)
+        #expect(manifest.type == "dictation")
+        #expect(manifest.chord == "")
+        #expect(manifest.icon == "mic")
+        #expect(manifest.settings.map(\.key) == ["language"])
+    }
+
+    @Test func startGetsTheSettingsYouChanged() throws {
+        let input = try ActionWire.encoder.encode(DictationInput(settings: ["language": "fr"]))
+        #expect(throws: Listen.Started(language: "fr")) {
+            try ActionProgram.respond(to: "start", input: { input }, as: Listen.self)
+        }
+    }
+
+    @Test func aDictationToolOnlyStarts() {
+        #expect(throws: (any Error).self) {
+            try ActionProgram.respond(to: "attach", input: { Data() }, as: Listen.self)
+        }
+    }
+
+    @Test func wisprFlowStartsHandsFree() {
+        #expect(
+            ActionProgram.manifest(of: WisprFlow.self)
+                == Manifest(name: "Wispr Flow", chord: "", type: "dictation", icon: "mic"))
+        #expect(WisprFlow.link.absoluteString == "wispr-flow://start-hands-free")
+    }
 }
 
 @Suite struct ActionProgramTests {
@@ -567,6 +610,72 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.map(\.id) == ["cowork", "draft", "rex", "remind"])
         #expect(actions.map(\.on) == [true, false, true, true])
         #expect(actions.allSatisfy { $0.problem == nil })
+    }
+
+    @Test func anActionIsCalledByItsFileNameLowercased() {
+        #expect(FoundAction.id(ofFile: "Rex.swift") == "rex")
+        #expect(FoundAction.id(ofFile: "MyCoolAction.swift") == "mycoolaction")
+    }
+
+    @Test func dictationToolsListFirstWithOnlyThePickedOneOn() {
+        let found = [found("cowork", .bundled, chord: "cmd+option+return")]
+        let tools = [
+            self.found("murmur", chord: "", type: "dictation"),
+            self.found("wisprflow", .bundled, chord: "", type: "dictation"),
+        ]
+        let actions = ActionCatalog.resolve(found, tools: tools, choices: [:])
+        #expect(actions.map(\.id) == ["wisprflow", "murmur", "cowork"])
+        #expect(actions.map(\.isDictation) == [true, true, false])
+        #expect(actions.map(\.on) == [true, false, true])
+        #expect(actions.allSatisfy { $0.problem == nil })
+        #expect(actions.map(\.chord) == [nil, nil, KeyCombo("cmd+option+return")])
+        let murmur = ["murmur": ActionChoice(on: true, settings: ["language": "Français"])]
+        let picked = ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: murmur)
+        #expect(picked.map(\.on) == [false, true, true])
+        #expect(picked[1].settings == ["language": "Français"])
+        let none = ["wisprflow": ActionChoice(on: false)]
+        #expect(
+            ActionCatalog.resolve(found, tools: tools, choices: [:], dictation: none).map(\.on) == [false, false, true])
+    }
+
+    @Test func aToolAndAnActionWithOneNameKeepTheirOwnChoices() {
+        let actions = ActionCatalog.resolve(
+            [found("murmur")], tools: [found("murmur", chord: "", type: "dictation")],
+            choices: ["murmur": ActionChoice(on: false)], dictation: ["murmur": ActionChoice(on: true)])
+        #expect(actions.map(\.isDictation) == [true, false])
+        #expect(actions.map(\.on) == [true, false])
+    }
+
+    @Test func theDefaultToolIsPickedUntilYouTurnOneOnOrOff() {
+        #expect(ActionCatalog.picked(in: [:]) == "wisprflow")
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(settings: ["language": "Deutsch"])]) == "wisprflow")
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(on: true)]) == "murmur")
+        #expect(ActionCatalog.picked(in: ["wisprflow": ActionChoice(on: false)]) == nil)
+        #expect(ActionCatalog.picked(in: ["murmur": ActionChoice(on: false)]) == nil)
+    }
+
+    @Test func pickingAToolTurnsTheOthersOffAndKeepsSettings() {
+        let saved = [
+            "wisprflow": ActionChoice(on: true), "murmur": ActionChoice(settings: ["language": "Deutsch"]),
+        ]
+        let murmur = ActionCatalog.pick("murmur", on: true, in: saved)
+        #expect(murmur == ["murmur": ActionChoice(on: true, settings: ["language": "Deutsch"])])
+        #expect(ActionCatalog.picked(in: murmur) == "murmur")
+        let none = ActionCatalog.pick("murmur", on: false, in: murmur)
+        #expect(none == ["murmur": ActionChoice(on: false, settings: ["language": "Deutsch"])])
+        #expect(ActionCatalog.picked(in: none) == nil)
+    }
+
+    @Test func eachFolderSaysWhereAFileOfTheOtherKindGoes() {
+        let actions = ActionCatalog.resolve(
+            [found("murmur", chord: "", type: "dictation")], tools: [found("remind")], choices: [:],
+            dictation: ["remind": ActionChoice(on: true)])
+        #expect(
+            actions.map(\.problem) == [
+                "It's an action, not a dictation tool: it goes in ~/.fragments/actions.",
+                "It's a dictation tool: it goes in ~/.fragments/dictation.",
+            ])
+        #expect(actions.map(\.on) == [false, false])
     }
 
     @Test func yoursReplacesTheBundledActionWithItsId() {

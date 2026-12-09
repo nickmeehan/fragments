@@ -35,6 +35,9 @@ targets:
       - path: FragmentsCore/Actions
         type: folder
         buildPhase: resources
+      - path: FragmentsCore/Dictation
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: FragmentsCore
     info:

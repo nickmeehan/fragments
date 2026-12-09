@@ -52,6 +52,14 @@ public struct ActionInput: Codable, Equatable, Sendable {
     }
 }
 
+public struct DictationInput: Codable, Equatable, Sendable {
+    public var settings: [String: String]
+
+    public init(settings: [String: String] = [:]) {
+        self.settings = settings
+    }
+}
+
 /// What a launch action prints after `start` and `attach`: the session Fragments keeps so ↩ can come back to it.
 public struct LaunchResult: Codable, Equatable, Sendable {
     public var session: Session
@@ -142,6 +150,25 @@ enum ActionProgram {
         return try perform(action, verb, request.fragment)
     }
 
+    static func manifest<D: DictationTool>(of tool: D.Type) -> Manifest {
+        Manifest(
+            name: D.name, chord: "", type: ActionType.dictation.rawValue, icon: D.icon,
+            settings: Settings.specs(of: D()))
+    }
+
+    static func respond<D: DictationTool>(to verb: String?, input: () -> Data, as tool: D.Type) throws -> Data? {
+        if verb == "manifest" { return try ActionWire.encoder.encode(manifest(of: D.self)) }
+        guard verb == ActionVerb.start.rawValue else {
+            throw Failure(
+                description: "usage: \(CommandLine.arguments.first ?? "dictation") manifest | start < input.json")
+        }
+        let request = try read(DictationInput.self, from: input())
+        let tool = D()
+        Settings.fill(tool, from: request.settings)
+        try tool.start()
+        return nil
+    }
+
     private static func read<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try ActionWire.decoder.decode(T.self, from: data)
@@ -175,12 +202,17 @@ enum ActionProgram {
         _ action: A.Type, type: ActionType, titles: ((A, [Fragment]) throws -> Data)? = nil,
         perform: (A, ActionVerb, Fragment) throws -> Data?
     ) {
-        do {
-            let output = try respond(
+        finish {
+            try respond(
                 to: CommandLine.arguments.dropFirst().first,
                 input: { FileHandle.standardInput.readDataToEndOfFile() }, as: A.self, type: type, titles: titles,
                 perform: perform)
-            if let output { FileHandle.standardOutput.write(output) }
+        }
+    }
+
+    static func finish(_ answer: () throws -> Data?) -> Never {
+        do {
+            if let output = try answer() { FileHandle.standardOutput.write(output) }
             exit(0)
         } catch {
             FileHandle.standardError.write(Data("\(error)\n".utf8))
@@ -189,10 +221,10 @@ enum ActionProgram {
     }
 
     /// Hands a link to the app that answers its scheme.
-    static func open(_ url: URL) throws {
+    static func open(_ url: URL, background: Bool = false) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/open")
-        process.arguments = [url.absoluteString]
+        process.arguments = (background ? ["-g"] : []) + [url.absoluteString]
         let errors = Pipe()
         process.standardError = errors
         try process.run()

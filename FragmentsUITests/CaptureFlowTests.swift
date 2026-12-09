@@ -188,7 +188,7 @@ final class CaptureFlowTests: XCTestCase {
 
     /// Writes an action into the temp folder's `actions/`, where the app compiles it at launch.
     private func addAction(_ id: String, _ source: String) throws {
-        let directory = folder.appending(path: "actions/\(id)")
+        let directory = folder.appending(path: "actions")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try source.write(to: directory.appending(path: "\(id.capitalized).swift"), atomically: true, encoding: .utf8)
         addTeardownBlock {
@@ -259,7 +259,8 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Echo"].waitForExistence(timeout: 90), "Echo should compile and be listed")
-        app.typeKey("j", modifierFlags: [])  // Cowork and Rex are first, bundled; Echo is yours
+        app.typeKey("j", modifierFlags: [])  // Echo is yours
+        app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
         XCTAssertTrue(app.staticTexts["off"].waitForExistence(timeout: 3), "space should turn Echo off")

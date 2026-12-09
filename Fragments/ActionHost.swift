@@ -2,7 +2,7 @@ import AppKit
 import FragmentsCore
 import Observation
 
-/// Finds the action folders, compiles the ones whose source changed with the user's swiftc, and runs an action's
+/// Finds the actions, compiles the ones whose source changed with the user's swiftc, and runs an action's
 /// program when its chord is pressed. Which actions capture offers is Core's decision (`ActionCatalog`); this is
 /// the file and process work around it.
 @MainActor @Observable
@@ -15,6 +15,7 @@ final class ActionHost {
     @ObservationIgnored var onChange: ((_ actions: [ActionInfo]) -> Void)?
 
     @ObservationIgnored private var found: [FoundAction] = []
+    @ObservationIgnored private var foundTools: [FoundAction] = []
     @ObservationIgnored private var compiler: String?
     @ObservationIgnored private var refreshing = false
     /// Still listing or compiling; the snapshot tour waits for it so the actions it images exist.
@@ -23,13 +24,15 @@ final class ActionHost {
 
     /// `~/.fragments/actions`, or under `FRAGMENTS_DIR` when that is set.
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
+    static var yoursDictationDirectory: URL { Prefs.fragmentsDirectory.appending(path: "dictation") }
 
-    private var locations: ActionFolders {
+    private func locations(_ name: String, yours: URL) -> ActionFolders {
         let resources = Bundle.main.resourceURL
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return ActionFolders(
-            bundled: resources?.appending(path: "Actions"), library: resources?.appending(path: "FragmentsAction"),
-            yours: ActionHost.yoursDirectory, cache: caches.appending(path: "Fragments/actions"))
+            bundled: resources?.appending(path: name.capitalized),
+            library: resources?.appending(path: "FragmentsAction"), yours: yours,
+            cache: caches.appending(path: "Fragments/\(name)"))
     }
 
     /// Lists the folders, compiles what changed since its last build, and asks each new program for its manifest.
@@ -40,14 +43,18 @@ final class ActionHost {
             return
         }
         refreshing = true
-        let folders = locations
+        let folders = locations("actions", yours: ActionHost.yoursDirectory)
+        let toolFolders = locations("dictation", yours: ActionHost.yoursDictationDirectory)
         let known = compiler
         Task.detached(priority: .utility) {
             let compiler = known ?? ActionFolders.compilerVersion()
             let found = folders.scan(compiler: compiler)
-            await self.publish(found, compiler: compiler)
-            if found.contains(where: { $0.build == .building }) {
-                await self.publish(folders.buildStale(found, compiler: compiler), compiler: compiler)
+            let tools = toolFolders.scan(compiler: compiler)
+            await self.publish(found, tools, compiler: compiler)
+            if (found + tools).contains(where: { $0.build == .building }) {
+                await self.publish(
+                    folders.buildStale(found, compiler: compiler), toolFolders.buildStale(tools, compiler: compiler),
+                    compiler: compiler)
             }
             await self.finishRefresh()
         }
@@ -55,8 +62,16 @@ final class ActionHost {
 
     /// Re-applies your choices after the Actions view changes them; nothing is compiled.
     func resolve() {
-        actions = ActionCatalog.resolve(found, choices: Prefs.actionChoices)
+        actions = ActionCatalog.resolve(
+            found, tools: foundTools, choices: Prefs.actionChoices, dictation: Prefs.dictationChoices)
         onChange?(actions)
+    }
+
+    func startDictation(_ tool: ActionInfo) {
+        let input = (try? ActionWire.encoder.encode(DictationInput(settings: tool.settings))) ?? Data()
+        Task.detached(priority: .userInitiated) {
+            _ = Shell.run([tool.program.path, ActionVerb.start.rawValue], input: input, timeout: 10)
+        }
     }
 
     /// Runs the action's program on a saved fragment, or on one `end` says is in the Trash. The fragment is already
@@ -110,13 +125,14 @@ final class ActionHost {
         alert.runModal()
     }
 
-    func revealYours() {
-        try? FileManager.default.createDirectory(at: ActionHost.yoursDirectory, withIntermediateDirectories: true)
-        _ = NSWorkspace.shared.open(ActionHost.yoursDirectory)
+    func reveal(_ directory: URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        _ = NSWorkspace.shared.open(directory)
     }
 
-    private func publish(_ found: [FoundAction], compiler: String) {
+    private func publish(_ found: [FoundAction], _ tools: [FoundAction], compiler: String) {
         self.found = found
+        foundTools = tools
         self.compiler = compiler
         resolve()
     }
@@ -137,10 +153,11 @@ struct ActionFolders: Sendable {
     let yours: URL
     let cache: URL
 
-    private struct Folder {
-        let id: String
+    private struct Source {
+        let file: URL
         let origin: FoundAction.Origin
-        let sources: [URL]
+        var id: String { FoundAction.id(ofFile: file.lastPathComponent) }
+        var sources: [URL] { [file] }
     }
 
     private var libraryDirectory: URL { cache.appending(path: "lib") }
@@ -149,37 +166,32 @@ struct ActionFolders: Sendable {
         Shell.run(["xcrun", "swiftc", "--version"]).output
     }
 
-    /// Every action folder, with the ones already current marked built and the rest marked building.
+    /// Every action, with the ones already current marked built and the rest marked building.
     func scan(compiler: String) -> [FoundAction] {
-        folders().map { folder in
+        sources().map { source in
             FoundAction(
-                id: folder.id, origin: folder.origin, program: program(for: folder),
-                build: current(folder, compiler: compiler) ?? .building)
+                id: source.id, origin: source.origin, program: program(for: source),
+                build: current(source, compiler: compiler) ?? .building)
         }
     }
 
     /// Compiles every action marked building. The library goes first; if it can't compile, nothing can.
     func buildStale(_ found: [FoundAction], compiler: String) -> [FoundAction] {
         let libraryFailure = buildLibrary(compiler: compiler)
-        let folders = Dictionary(folders().map { ("\($0.origin.rawValue)/\($0.id)", $0) }) { first, _ in first }
+        let byKey = Dictionary(sources().map { ("\($0.origin.rawValue)/\($0.id)", $0) }) { first, _ in first }
         return found.map { action in
-            guard action.build == .building, let folder = folders["\(action.origin.rawValue)/\(action.id)"] else {
+            guard action.build == .building, let source = byKey["\(action.origin.rawValue)/\(action.id)"] else {
                 return action
             }
             var built = action
-            built.build = libraryFailure.map { .failed($0) } ?? build(folder, compiler: compiler)
+            built.build = libraryFailure.map { .failed($0) } ?? build(source, compiler: compiler)
             return built
         }
     }
 
-    private func folders() -> [Folder] {
-        func list(_ directory: URL?, _ origin: FoundAction.Origin) -> [Folder] {
-            guard let directory else { return [] }
-            return entries(of: directory).compactMap { entry in
-                guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
-                let sources = swiftFiles(in: entry)
-                return sources.isEmpty ? nil : Folder(id: entry.lastPathComponent, origin: origin, sources: sources)
-            }
+    private func sources() -> [Source] {
+        func list(_ directory: URL?, _ origin: FoundAction.Origin) -> [Source] {
+            directory.map { swiftFiles(in: $0).map { Source(file: $0, origin: origin) } } ?? []
         }
         return list(bundled, .bundled) + list(yours, .yours)
     }
@@ -194,8 +206,8 @@ struct ActionFolders: Sendable {
         entries(of: directory).filter { $0.pathExtension == "swift" }
     }
 
-    private func program(for folder: Folder) -> URL {
-        cache.appending(path: "\(folder.origin.rawValue)/\(folder.id)/action")
+    private func program(for source: Source) -> URL {
+        cache.appending(path: "\(source.origin.rawValue)/\(source.id)/action")
     }
 
     private func read(_ url: URL) -> String {
@@ -210,11 +222,11 @@ struct ActionFolders: Sendable {
         library.map(swiftFiles(in:)) ?? []
     }
 
-    private func current(_ folder: Folder, compiler: String) -> FoundAction.Build? {
-        let directory = program(for: folder).deletingLastPathComponent()
+    private func current(_ source: Source, compiler: String) -> FoundAction.Build? {
+        let directory = program(for: source).deletingLastPathComponent()
         guard
             read(directory.appending(path: "stamp"))
-                == stamp(for: librarySources() + folder.sources, compiler: compiler),
+                == stamp(for: librarySources() + source.sources, compiler: compiler),
             let manifest = ActionBuild.manifest(in: read(directory.appending(path: "manifest.json")))
         else { return nil }
         return .built(manifest)
@@ -235,12 +247,12 @@ struct ActionFolders: Sendable {
         return nil
     }
 
-    private func build(_ folder: Folder, compiler: String) -> FoundAction.Build {
-        let program = program(for: folder)
+    private func build(_ source: Source, compiler: String) -> FoundAction.Build {
+        let program = program(for: source)
         let directory = program.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let compiled = Shell.run(
-            ActionBuild.actionArguments(sources: folder.sources, library: libraryDirectory, program: program))
+            ActionBuild.actionArguments(sources: source.sources, library: libraryDirectory, program: program))
         guard compiled.status == 0 else { return .failed(String(compiled.output.prefix(2000))) }
         let answer = Shell.run([program.path, "manifest"])
         guard answer.status == 0, let manifest = ActionBuild.manifest(in: answer.output) else {
@@ -249,7 +261,7 @@ struct ActionFolders: Sendable {
         if let json = try? ActionWire.encoder.encode(manifest) {
             try? json.write(to: directory.appending(path: "manifest.json"))
         }
-        let stamp = stamp(for: librarySources() + folder.sources, compiler: compiler)
+        let stamp = stamp(for: librarySources() + source.sources, compiler: compiler)
         try? stamp.write(to: directory.appending(path: "stamp"), atomically: true, encoding: .utf8)
         return .built(manifest)
     }
