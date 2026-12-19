@@ -49,8 +49,6 @@ private final class Tour {
     /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
-    private var focus: [String] = []
-    private var arrivals: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -83,7 +81,6 @@ private final class Tour {
         try await listVariants()
         try await actionsVariants()
         try await settingsVariants()
-        try await probeFocus()
         try await outsideThePanel()
     }
 
@@ -397,98 +394,7 @@ private final class Tour {
         _ name: String, of window: Int? = nil, after wait: Duration = .milliseconds(700)
     ) async throws {
         try await Task.sleep(for: wait)
-        let number = window ?? panel.windowNumber
-        noteFocus(name, in: NSApp.window(withWindowNumber: number), "asked")
-        try? imageBeforeCaret(CGWindowID(number), as: name)
-        if showCaret(in: NSApp.window(withWindowNumber: number)) {
-            try await Task.sleep(for: .milliseconds(100))  // a frame or two, for the caret
-        }
-        noteFocus(name, in: NSApp.window(withWindowNumber: number), "drawn")
-        try image(CGWindowID(number), as: name)
-    }
-
-    /// For now, while the caret is looked into: which field has focus at each picture and how its caret stands, in
-    /// focus.txt beside the pictures.
-    private func noteFocus(_ name: String, in window: NSWindow?, _ moment: String) {
-        var parts = [name, moment, "key=\(window?.isKeyWindow ?? false)", "active=\(NSApp.isActive)"]
-        let responder = window?.firstResponder
-        parts.append("responder=\(responder.map { String(describing: type(of: $0)) } ?? "none")")
-        if let text = responder as? NSTextView {
-            let delegate = text.delegate.map { String(describing: type(of: $0)) } ?? "none"
-            parts.append("fieldEditor=\(text.isFieldEditor) selection=\(text.selectedRange()) delegate=\(delegate)")
-        }
-        for indicator in window?.contentView?.all(NSTextInsertionIndicator.self) ?? [] {
-            parts.append(
-                "caret(mode=\(indicator.displayMode.rawValue) hidden=\(indicator.isHiddenOrHasHiddenAncestor) "
-                    + "alpha=\(indicator.alphaValue) frame=\(indicator.frame))")
-        }
-        focus.append(parts.joined(separator: " "))
-        try? Data((focus.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "focus.txt"))
-    }
-
-    /// For now, while focus is looked into: each change of screen that hands focus to a field, ten times over, and
-    /// whether a field had it 1, 30, 100, 300 and 700 ms on. In focus-probe.txt beside the pictures.
-    private func probeFocus() async throws {
-        for round in 0..<10 {
-            panel.showList()
-            try await noteArrival(round, "to-list")
-            _ = model.handle(.enter([]))
-            try await noteArrival(round, model.mode == .list ? "detail-not-opened" : "list-to-detail")
-            _ = model.handle(.escape)
-            if round.isMultiple(of: 2) { model.setListFilter("list") }
-            try await noteArrival(round, round.isMultiple(of: 2) ? "detail-to-filtered-list" : "detail-to-list")
-            model.setListFilter("")
-            _ = model.handle(.command(AppModel.titleChord))
-            try await noteArrival(round, "list-to-title")
-            _ = model.handle(.escape)
-            try await noteArrival(round, "title-to-list")
-            panel.showCapture(dictate: false)
-            try await noteArrival(round, "list-to-capture")
-            _ = model.handle(.command(AppModel.kickoffsChord))
-            try await noteArrival(round, "capture-to-kickoffs")
-            _ = model.handle(.escape)
-            try await noteArrival(round, "kickoffs-to-capture")
-        }
-        // As the tour left the panel: on the Actions view.
-        panel.showList()
-        _ = model.handle(.command(AppModel.actionsChord))
-    }
-
-    private func noteArrival(_ round: Int, _ change: String) async throws {
-        let window = NSApp.window(withWindowNumber: panel.windowNumber)
-        // E an editor, F a field, - neither.
-        var marks = ""
-        for wait in [1, 29, 70, 200, 400] {
-            try await Task.sleep(for: .milliseconds(wait))
-            let text = window?.firstResponder as? NSTextView
-            marks += text.map { $0.isFieldEditor ? "F" : "E" } ?? "-"
-        }
-        let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-        arrivals.append("\(round) \(change) \(marks) \(responder) key=\(window?.isKeyWindow ?? false)")
-        try Data((arrivals.joined(separator: "\n") + "\n").utf8).write(
-            to: directory.appending(path: "focus-probe.txt"))
-    }
-
-    /// Draws the caret of the field that has focus, and says whether one has. `bin/renders` stops the caret's blink,
-    /// so that a picture doesn't depend on its phase; but then a field that took focus from another, which AppKit
-    /// sometimes leaves with its caret off until the next blink, would stay without one. With the caret always asked
-    /// for, a field drawn without it is a field that never got focus, and that is worth seeing.
-    private func showCaret(in window: NSWindow?) -> Bool {
-        guard let text = window?.firstResponder as? NSTextView else { return false }
-        text.updateInsertionPointStateAndRestartTimer(true)
-        return true
-    }
-
-    /// For now: the same picture before the caret is asked for, in before-caret/, to see whether asking changes it.
-    private func imageBeforeCaret(_ window: CGWindowID, as name: String) throws {
-        guard
-            let image = CGWindowListCreateImage(
-                .null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution]),
-            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        else { return }
-        let folder = directory.appending(path: "before-caret")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try png.write(to: folder.appending(path: "\(name).png"))
+        try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {
@@ -537,10 +443,5 @@ extension NSView {
     /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
-    }
-
-    /// This view and every one inside it, of the given class.
-    fileprivate func all<V: NSView>(_ kind: V.Type) -> [V] {
-        ((self as? V).map { [$0] } ?? []) + subviews.flatMap { $0.all(kind) }
     }
 }
