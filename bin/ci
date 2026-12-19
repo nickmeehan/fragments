@@ -5,8 +5,8 @@
 #                    logged-in desktop)
 #   bin/ci STEP...   only the steps named, in the order given. CI's jobs run beside each other, each with its own:
 #                    xcodegen format lint core renders-tests ci-tests build ui-build ui-test
-# ui-test runs what ui-build left in build/, on this machine or handed to another. CI_UI_TESTS narrows it to some
-# of the tests, as xcodebuild's -only-testing and -skip-testing arguments; tmp/ui-times.txt says how long each took.
+# ui-test runs what ui-build left in build/. CI_UI_TESTS narrows it to some of the tests, as xcodebuild's
+# -only-testing and -skip-testing arguments; tmp/ui-times.txt says how long each took.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p tmp

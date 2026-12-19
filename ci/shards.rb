@@ -8,6 +8,7 @@ module CI
   # The tests come from the test files and their weights from how long each took in an earlier run. The longest
   # goes first, each to the Mac with the least to do so far. Every Mac but the last is told which tests to run. The
   # last is told which to leave out, so a test this file didn't find still runs there, and none is ever missed.
+  # Afterwards the Macs' own accounts of what they ran are held against the test files: every test, on one Mac.
   module Shards
     TARGET = "FragmentsUITests"
     TEST_CASE = /^\s*(?:final\s+)?class\s+(\w+)\s*:\s*XCTestCase/
@@ -39,6 +40,15 @@ module CI
     # The "name seconds" lines for every test that finished in what xcodebuild printed.
     def finished(output)
       output.scan(FINISHED).map { |target, test_case, test, seconds| "#{target}/#{test_case}/#{test} #{seconds}" }
+    end
+
+    # What is wrong with the Macs' account of a run, one line each: a test none of them ran, a test more than one
+    # did. `account` is their "name seconds" lines together. Empty when every test ran once.
+    def problems(tests, account)
+      ran = account.lines.filter_map { |line| line.split.first }
+      missed = tests - ran
+      repeated = ran.tally.select { |_, count| count > 1 }.keys.sort
+      missed.map { |test| "#{test} ran on no Mac" } + repeated.map { |test| "#{test} ran on more than one Mac" }
     end
 
     # The tests over `count` Macs: one list of names for each Mac that has any. A test with no time yet counts as
@@ -73,15 +83,20 @@ module CI
 end
 
 if $PROGRAM_NAME == __FILE__
-  usage = "usage: ruby ci/shards.rb split COUNT [TIMES] | ruby ci/shards.rb times LOG..."
+  usage = "usage: ruby ci/shards.rb split COUNT [TIMES] | times LOG... | check TIMES"
+  directory = File.expand_path("../FragmentsUITests", __dir__)
   case ARGV.shift
   when "split"
     count = Integer(ARGV.shift || abort(usage))
     times = ARGV[0] && File.exist?(ARGV[0]) ? CI::Shards.times(File.read(ARGV[0], encoding: "UTF-8")) : {}
-    tests = CI::Shards.tests(File.expand_path("../FragmentsUITests", __dir__))
-    puts JSON.generate(CI::Shards.matrix(tests, count: count, times: times))
+    puts JSON.generate(CI::Shards.matrix(CI::Shards.tests(directory), count: count, times: times))
   when "times"
     puts ARGV.flat_map { |log| CI::Shards.finished(File.read(log, encoding: "UTF-8").scrub) }
+  when "check"
+    tests = CI::Shards.tests(directory)
+    problems = CI::Shards.problems(tests, File.read(ARGV[0] || abort(usage), encoding: "UTF-8"))
+    abort problems.join("\n") unless problems.empty?
+    puts "Every UI test ran, each on one Mac: #{tests.size}"
   else
     abort usage
   end

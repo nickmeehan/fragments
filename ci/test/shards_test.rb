@@ -79,6 +79,18 @@ class ShardsTest < Minitest::Test
     assert_equal [{ "name" => "1/1", "tests" => "-only-testing:FragmentsUITests" }], Shards.matrix([], count: 4)
   end
 
+  def test_a_run_where_every_test_ran_once_has_no_problems
+    account = "T/A/a 3.0\nT/A/b 4.5\nT/A/found.only.by.xcodebuild 1.0\n"
+    assert_empty Shards.problems(%w[T/A/a T/A/b], account)
+  end
+
+  def test_a_test_no_mac_ran_and_one_two_macs_ran_are_problems
+    account = "T/A/a 3.0\nT/A/c 2.0\nT/A/a 3.1\n"
+    assert_equal(
+      ["T/A/b ran on no Mac", "T/A/a ran on more than one Mac"],
+      Shards.problems(%w[T/A/a T/A/b T/A/c], account))
+  end
+
   def test_reads_how_long_each_test_took
     output = <<~LOG
       Test Case '-[FragmentsUITests.CaptureFlowTests testKeepWritesMarkdown]' started.
