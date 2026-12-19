@@ -183,8 +183,7 @@ private struct Editor: View {
 }
 
 /// Gives a field the keyboard as its screen appears, and again whenever `wanted` turns back on. It asks for a third
-/// of a second, not once: a single ask goes unanswered when the screens are slow to change over, and then typing
-/// went nowhere.
+/// of a second, not once: SwiftUI sometimes lets a single ask go unanswered, and then typing went nowhere.
 private struct TakesFocus: ViewModifier {
     let focused: FocusState<Bool>.Binding
     var wanted = true
