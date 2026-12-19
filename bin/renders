@@ -15,11 +15,22 @@ against=""
 if [ "${1:-}" = "--against" ]; then against=${2:?usage: bin/renders [--against REF]}; fi
 caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
 
-# Builds the tree in $1 and renders it into $2.
+# Builds the tree in $1 and renders it into $2. With a folder in $3 the build counts every region of code that runs
+# (llvm's coverage), and the tour leaves there the counters as they stood at each picture.
 render() {
-  local tree=$1 into=$2 fixtures=$out/fixtures
+  local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures settings=() profile=()
+  if [ -n "$coverage" ]; then
+    # Without the debug dylib the app's code is in the app's own binary: one image, one set of counters.
+    settings=(OTHER_SWIFT_FLAGS='$(inherited) -profile-generate -profile-coverage-mapping'
+      OTHER_LDFLAGS='$(inherited) -fprofile-instr-generate' ENABLE_DEBUG_DYLIB=NO)
+    rm -rf "$coverage"
+    mkdir -p "$coverage"
+    # %c keeps the file in step with the counters while the app runs, so the tour can copy it at any picture.
+    profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw%c")
+  fi
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
-    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build)
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
+    ${settings[@]+"${settings[@]}"})
   # One fixed path for both renders, so what a broken action's compiler prints matches too.
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
@@ -29,10 +40,19 @@ render() {
   # keep every screen identical from one render to the next.
   open -n -W --env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 \
     --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
-    "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
+    ${profile[@]+"${profile[@]}"} "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
     --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1
-  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; exit 1; fi
+  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; failed=1; fi
+}
+
+# Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
+export_coverage() {
+  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments raw
+  for raw in "$1"/[0-9]*.profraw; do
+    xcrun llvm-profdata merge "$raw" -o "$1/tour.profdata"
+    xcrun llvm-cov export -instr-profile "$1/tour.profdata" "$binary" | xcrun swift-demangle > "${raw%.profraw}.json"
+  done
 }
 
 # The same screen: identical bytes, or no pixel more than 2 of 255 apart in any channel. An overlay scroll bar fades on
@@ -67,7 +87,10 @@ summarize() {
   echo "Each is a PNG under the same name in \`head/\` and \`base/\`. Look at every one: a change nobody meant is a regression."
 }
 
-render "$root" "$out/head"
+failed=0
+render "$root" "$out/head" "$out/coverage"
+ls -l "$out/coverage"
+export_coverage "$out/coverage"
 if [ -n "$against" ]; then
   tree=$out/base-tree
   git worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
@@ -77,3 +100,4 @@ if [ -n "$against" ]; then
   summarize | tee "$out/summary.md"
 fi
 ls "$out/head"
+exit $failed
