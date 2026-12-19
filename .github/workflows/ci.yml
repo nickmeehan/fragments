@@ -79,6 +79,35 @@ jobs:
             echo "Every picture is in this PR's \`renders\` artifact. The files: [renders]($ARTIFACT) · \`gh run download $GITHUB_RUN_ID -n renders\`"
           } > tmp/comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file tmp/comment.md --edit-last --create-if-none
+  probe:
+    # Temporary: one launch in six has drawn a setting's field four points taller, and only the first time that
+    # launch went into one. Twenty-four launches of the tour, each noting how that field stood (field-probe.txt).
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Tour the app three times and keep what each noted
+        run: |
+          for launch in 1 2 3; do
+            rm -rf ~/Library/Caches/Fragments
+            bin/renders || true
+            mkdir -p "tmp/probe/$launch"
+            cp -R tmp/renders/head/field-probe.txt tmp/renders/head/field-probe \
+              tmp/renders/head/action-remind-editing.png "tmp/probe/$launch/" || true
+          done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.round }}
+          retention-days: 3
+          path: tmp/probe
   report:
     # The report goes on the PR as a pull request artifact: every screen's picture under its answer, tied to the
     # commit. A job of its own because attaching pictures needs to write to the repository, and this one runs none of

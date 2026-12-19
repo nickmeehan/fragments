@@ -290,8 +290,7 @@ private final class Tour {
         try await picture("action-remind-set")
         try await selectSetting("note")
         try await press(.enter([]))
-        try await picture("action-remind-editing")
-        try await probeField()
+        try await pictureOfFirstEdit("action-remind-editing")
         try await press(.escape)
         try await step { Prefs.updateChoice(for: remind) { $0.settings = nil } }
         let actions = model.actions
@@ -399,61 +398,89 @@ private final class Tour {
         try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
-    /// For now, while the settings field that once came out taller is looked into: into each of Remind's text settings
-    /// and out again, twenty times over, and how tall its field stood 1, 30, 100, 300 and 700 ms on. In
-    /// field-probe.txt beside the pictures, with a picture of each in field-probe/.
-    private func probeField() async throws {
-        noteField("first note " + fieldHeights() + " " + fieldFonts())
-        let keys = ["note", "list", "folder"]
-        let specs = model.action(remind)?.manifest?.settings ?? []
-        for round in 0..<60 {
-            let key = keys[round % keys.count]
-            try await probeEdit(key, among: specs)
-            var marks: [String] = []
-            for wait in [1, 29, 70, 200, 400] {
-                try await Task.sleep(for: .milliseconds(wait))
-                marks.append(fieldHeights())
+    /// For now, while the settings field that sometimes comes out taller is looked into. Only the first time a launch
+    /// goes into a setting's field has done it, so this watches that one: how the field stands as it settles (every
+    /// 5 ms in every other launch, in case watching changes it), then whether it stays that way, then twenty more
+    /// goes from a settings view made afresh. In field-probe.txt beside the pictures, with a picture of each of the
+    /// twenty in field-probe/.
+    private func pictureOfFirstEdit(_ name: String) async throws {
+        let start = ContinuousClock.now
+        let dense = ProcessInfo.processInfo.processIdentifier.isMultiple(of: 2)
+        noteField("launch \(dense ? "dense" : "light")")
+        let watch = Task {
+            var seen = ""
+            while dense, !Task.isCancelled {
+                let now = fieldState()
+                if now != seen {
+                    seen = now
+                    noteField("  +\(Int((ContinuousClock.now - start) / .milliseconds(1))) \(now)")
+                }
+                try? await Task.sleep(for: .milliseconds(5))
             }
-            noteField("\(round) \(key) " + marks.joined(separator: " | ") + " " + fieldFonts())
-            try probePicture(String(format: "%02d-", round) + key)
+        }
+        try await picture(name)
+        watch.cancel()
+        noteField("first drawn \(fieldState()) \(fieldDetail())")
+        try await Task.sleep(for: .milliseconds(1500))
+        noteField("first later \(fieldState()) \(fieldDetail())")
+        model.settingDraft = "x"
+        try await Task.sleep(for: .milliseconds(300))
+        noteField("first typed \(fieldState()) \(fieldDetail())")
+        model.settingDraft = ""
+        try await Task.sleep(for: .milliseconds(300))
+        noteField("first emptied \(fieldState()) \(fieldDetail())")
+
+        let specs = model.action(remind)?.manifest?.settings ?? []
+        guard let row = specs.firstIndex(where: { $0.key == "note" }) else { throw Problem("no note setting") }
+        for round in 0..<20 {
+            _ = model.handle(.escape)  // out of the field
+            _ = model.handle(.escape)  // back to Actions
+            try await Task.sleep(for: .milliseconds(200))
+            _ = model.handle(.enter([]))  // Remind's settings, made afresh
+            for _ in specs where model.settingSelection != row {
+                _ = model.handle(model.settingSelection > row ? .up : .down)
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            _ = model.handle(.enter([]))
+            try await Task.sleep(for: .milliseconds(700))
+            noteField("again \(round) editing=\(model.isEditingSetting) \(fieldState())")
+            try probePicture(String(format: "%02d", round))
         }
         // As the tour was: typing into Note, with what the probe drew counted for no picture.
-        try await probeEdit("note", among: specs)
         undrawn = true
-    }
-
-    /// Out of the field being typed in, to another setting, and into its field.
-    private func probeEdit(_ key: String, among specs: [SettingSpec]) async throws {
-        guard let row = specs.firstIndex(where: { $0.key == key }) else { throw Problem("no \(key) setting") }
-        _ = model.handle(.escape)
-        while model.settingSelection > row { _ = model.handle(.up) }
-        while model.settingSelection < row { _ = model.handle(.down) }
-        try await Task.sleep(for: .milliseconds(150))
-        _ = model.handle(.enter([]))
     }
 
     private var probedField: NSTextField? {
         NSApp.window(withWindowNumber: panel.windowNumber)?.contentView?.all(NSTextField.self).first { $0.isEditable }
     }
 
-    private func fieldHeights() -> String {
+    /// Read without asking the field to measure itself.
+    private func fieldState() -> String {
         guard let field = probedField else { return "no field" }
         let responder = field.window?.firstResponder as? NSTextView
         let mark = responder.map { $0.isFieldEditor ? "F" : "E" } ?? "-"
-        let editor = field.currentEditor().map { "\($0.frame.height)" } ?? "none"
-        let id = UInt(bitPattern: ObjectIdentifier(field).hashValue) % 1000
-        return "\(mark) id=\(id) frame=\(field.frame.height) intrinsic=\(field.intrinsicContentSize.height) "
-            + "fitting=\(field.fittingSize.height) editor=\(editor)"
+        var above: [String] = []
+        var view = field.superview
+        while let next = view, above.count < 4 {
+            above.append("\(next.frame.height)")
+            view = next.superview
+        }
+        return "\(mark) frame=\(field.frame.height) bordered=\(field.isBordered) bezeled=\(field.isBezeled) "
+            + "editing=\(field.currentEditor() != nil) font=\(field.font?.pointSize ?? 0) "
+            + "above=\(above.joined(separator: ","))"
     }
 
-    private func fieldFonts() -> String {
+    private func fieldDetail() -> String {
         guard let field = probedField else { return "" }
         let text = field.currentEditor() as? NSTextView
         let typing = text?.typingAttributes[.font] as? NSFont
-        return "class=\(type(of: field)) font=\(field.font?.pointSize ?? 0) editorFont=\(text?.font?.pointSize ?? 0) "
-            + "typing=\(typing?.pointSize ?? 0) cell=\(field.cell?.cellSize.height ?? 0) "
-            + "chars=\(field.stringValue.count) placeholder=\(field.placeholderString ?? "nil") "
-            + "container=\(text?.textContainer?.size.height ?? 0) inset=\(text?.textContainerInset.height ?? 0)"
+        return "intrinsic=\(field.intrinsicContentSize.height) fitting=\(field.fittingSize.height) "
+            + "cell=\(field.cell?.cellSize.height ?? 0) editor=\(text?.frame.height ?? 0) "
+            + "editorFont=\(text?.font?.pointSize ?? 0) typing=\(typing?.pointSize ?? 0) "
+            + "size=\(field.controlSize.rawValue) bezel=\(field.bezelStyle.rawValue) "
+            + "background=\(field.drawsBackground) ring=\(field.focusRingType.rawValue) "
+            + "lines=\(field.maximumNumberOfLines) single=\(field.usesSingleLineMode) "
+            + "wraps=\(field.cell?.wraps ?? false) chars=\(field.stringValue.count)"
     }
 
     private func noteField(_ line: String) {
