@@ -50,6 +50,7 @@ private final class Tour {
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
     private var focus: [String] = []
+    private var arrivals: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -82,6 +83,7 @@ private final class Tour {
         try await listVariants()
         try await actionsVariants()
         try await settingsVariants()
+        try await probeFocus()
         try await outsideThePanel()
     }
 
@@ -421,6 +423,47 @@ private final class Tour {
         }
         focus.append(parts.joined(separator: " "))
         try? Data((focus.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "focus.txt"))
+    }
+
+    /// For now, while focus is looked into: each change of screen that hands focus to a field, ten times over, and
+    /// whether a field had it 1, 30, 100, 300 and 700 ms on. In focus-probe.txt beside the pictures.
+    private func probeFocus() async throws {
+        for round in 0..<10 {
+            panel.showList()
+            try await noteArrival(round, "to-list")
+            _ = model.handle(.enter([]))
+            try await noteArrival(round, model.mode == .list ? "detail-not-opened" : "list-to-detail")
+            _ = model.handle(.escape)
+            if round.isMultiple(of: 2) { model.setListFilter("list") }
+            try await noteArrival(round, round.isMultiple(of: 2) ? "detail-to-filtered-list" : "detail-to-list")
+            model.setListFilter("")
+            _ = model.handle(.command(AppModel.titleChord))
+            try await noteArrival(round, "list-to-title")
+            _ = model.handle(.escape)
+            try await noteArrival(round, "title-to-list")
+            panel.showCapture(dictate: false)
+            try await noteArrival(round, "list-to-capture")
+            _ = model.handle(.command(AppModel.kickoffsChord))
+            try await noteArrival(round, "capture-to-kickoffs")
+            _ = model.handle(.escape)
+            try await noteArrival(round, "kickoffs-to-capture")
+        }
+        // As the tour left the panel: on the Actions view.
+        panel.showList()
+        _ = model.handle(.command(AppModel.actionsChord))
+    }
+
+    private func noteArrival(_ round: Int, _ change: String) async throws {
+        let window = NSApp.window(withWindowNumber: panel.windowNumber)
+        var marks = ""
+        for wait in [1, 29, 70, 200, 400] {
+            try await Task.sleep(for: .milliseconds(wait))
+            marks += window?.firstResponder is NSTextView ? "1" : "0"
+        }
+        let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        arrivals.append("\(round) \(change) \(marks) \(responder) key=\(window?.isKeyWindow ?? false)")
+        try Data((arrivals.joined(separator: "\n") + "\n").utf8).write(
+            to: directory.appending(path: "focus-probe.txt"))
     }
 
     /// Draws the caret of the field that has focus, and says whether one has. `bin/renders` stops the caret's blink,
