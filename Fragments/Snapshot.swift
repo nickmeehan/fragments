@@ -205,6 +205,8 @@ private final class Tour {
 
     private func listVariants() async throws {
         try await step { model.showList() }
+        try await step { model.setListFilter("zz") }
+        try await picture("list-no-match")
 
         // No fragments at all: the folder's own are set aside, then put back.
         let files = FileManager.default
