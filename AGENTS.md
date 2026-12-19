@@ -28,8 +28,7 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   one; an action with a setting of each kind, and one that doesn't compile; a dictation tool; `releases.json`, GitHub's list of releases
   for the update view.
 - `renders/` — what `bin/renders` says about its pictures, in Ruby (standard library only): each screen's answer
-  against the base, which picture draws each branch of view code, the report. [`renders/README.md`](renders/README.md)
-  is how the whole check runs, from the tour to the PR.
+  against the base, which picture draws each branch of view code, the report.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/*.swift` are the

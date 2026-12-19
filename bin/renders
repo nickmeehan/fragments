@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Draws every screen the app has with the app's own SwiftUI, from the fragments and actions in fixtures/: the panel's
 # modes and their variants, the menu bar item's menu, the Settings window. The real screens, for Nick, an agent or CI
-# to look at, and a check that the pictures leave no branch of view code undrawn. renders/README.md says how.
+# to look at, and a check that the pictures leave no branch of view code undrawn.
 #   bin/renders                 tmp/renders/head/*.png, renders.json, summary.md and variants.md (the variant map)
 #   bin/renders --against REF   also tmp/renders/base/*.png from REF (a worktree, built there), every screen's answer
 #                               (no change, changed, net new, removed) and tmp/renders/report/, the report with its
@@ -59,7 +59,7 @@ export_coverage() {
   done
 }
 
-# Says where the run has got to. renders/flow.rb reads these lines too: they are the stages in the README's diagram.
+# Says where the run has got to.
 stage() { echo "▸ $1"; }
 
 failed=0

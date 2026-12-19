@@ -4,7 +4,7 @@ import FragmentsCore
 /// `--snapshot DIR`: walk the app through every screen it draws and every variant of each (the panel's modes, then
 /// the menu bar item's menu and the Settings window), image our own windows into DIR and quit. Lets an agent look at
 /// the UI without a Screen Recording grant, which macOS waives for a process imaging its own windows.
-/// `renders/README.md` says how the pictures are checked: a branch of view code the tour doesn't reach fails CI.
+/// `bin/renders` checks the pictures: a branch of view code the tour doesn't reach fails CI.
 @MainActor
 enum Snapshot {
     static let sampleText =

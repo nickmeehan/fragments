@@ -35,8 +35,7 @@ jobs:
     # bin/renders draws every screen from fixtures/, fails when a branch of view code ran for no picture, and on a PR
     # holds each picture against the base's: no change, changed, net new or removed. Beside the UI tests rather than
     # after them. The pictures, the answers and the variant map are an artifact, so an agent without a Mac sees the
-    # real screens too: gh run download <run id> -n renders. renders/README.md has the whole flow, with a diagram
-    # drawn from the named steps here.
+    # real screens too: gh run download <run id> -n renders.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     permissions:
       contents: read
