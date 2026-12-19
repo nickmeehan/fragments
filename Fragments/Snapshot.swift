@@ -235,7 +235,8 @@ private final class Tour {
             model.showList()
         }
         try await step { for _ in 0..<(model.fragments.count - 1) { _ = model.handle(.down) } }
-        try await picture("list-long")
+        // The list scrolled, so its scroll bar shows and then fades on its own clock: wait until it's gone.
+        try await picture("list-long", after: .seconds(3))
         try await step {
             for fragment in older { try files.removeItem(at: model.store.url(for: fragment)) }
             model.showList()
@@ -387,9 +388,12 @@ private final class Tour {
 
     // MARK: Pictures
 
-    /// A picture of the panel, or of another of the app's windows.
-    private func picture(_ name: String, of window: Int? = nil) async throws {
-        try await Task.sleep(for: .milliseconds(700))  // let the window server composite the new content
+    /// A picture of the panel, or of another of the app's windows, once the window server has composited the new
+    /// content.
+    private func picture(
+        _ name: String, of window: Int? = nil, after wait: Duration = .milliseconds(700)
+    ) async throws {
+        try await Task.sleep(for: wait)
         try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
