@@ -36,11 +36,8 @@ module Renders
         @coverage = Coverage.new(exports, pictures: pictures, root: root, views: Coverage.view_files(root))
       end
       @screens = Screens.sort(directory, order: exports.map(&:first))
-      log = File.join(directory, "head", "error.txt")
-      if File.exist?(log)
-        @error = "The tour stopped early, so screens after that point have no picture: " +
-                 File.read(log, encoding: "UTF-8").strip
-      end
+      @error = stopped("head", "The tour stopped early, so screens after that point have no picture") ||
+               stopped("base", "The base's tour stopped early, so screens after that point only look new")
       @error ||= "No counters were saved, so nothing says what the pictures drew." unless coverage
       # A checkout the counters don't name (built somewhere else, or reached through a link) would match nothing
       # and pass with nothing checked.
@@ -81,6 +78,9 @@ module Renders
       lines = ["**#{heading}**: #{tally}", ""]
       if @against
         Screens::ANSWERS.each { |answer| lines << "- #{answer.capitalize}: #{names(answered(answer))}" }
+        unless answered("no change").size == screens.size
+          lines << "" << "Look at every changed, new and removed one: a change nobody meant is a regression."
+        end
       else
         lines << names(screens)
       end
@@ -116,6 +116,12 @@ module Renders
     end
 
     private
+
+    # What a tour that failed left in its folder, said as `saying`; nil when it finished.
+    def stopped(side, saying)
+      log = File.join(@directory, side, "error.txt")
+      "#{saying}: #{File.read(log, encoding: "UTF-8").strip}" if File.exist?(log)
+    end
 
     def heading
       @against ? "Renders against `#{@against}`" : "Renders"

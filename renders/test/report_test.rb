@@ -54,6 +54,8 @@ class ReportTest < Minitest::Test
         - Net new: `panel-empty`
         - Removed: `old`
         - No change: `panel`
+
+        Look at every changed, new and removed one: a change nobody meant is a regression.
       MARKDOWN
       json = JSON.parse(File.read("#{folder}/renders.json"))
       assert_equal true, json["complete"]
@@ -126,6 +128,23 @@ class ReportTest < Minitest::Test
       assert_equal "**Renders**: 1 screen, nothing to compare it with", summary.lines.first.chomp
       assert_includes summary, "The tour stopped early, so screens after that point have no picture: snapshot failed"
       refute File.exist?("#{folder}/report") # nothing to publish without a base
+    end
+  end
+
+  def test_a_base_tour_that_stopped_is_said_too
+    in_folder do |root|
+      folder = renders(root, pictures: ["launch", "panel"])
+      png("#{folder}/head/panel.png")
+      FileUtils.mkdir_p("#{folder}/base")
+      File.write("#{folder}/base/error.txt", "snapshot failed: no update to draw\n")
+      report = Renders::Report.new(folder, root: root, against: "origin/main")
+
+      refute report.complete?
+      assert_equal(
+        ["The base's tour stopped early, so screens after that point only look new: " \
+         "snapshot failed: no update to draw"],
+        report.complaints)
+      assert_includes report.summary, "- Net new: `panel`\n"
     end
   end
 
