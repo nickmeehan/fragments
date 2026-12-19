@@ -49,6 +49,7 @@ private final class Tour {
     /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
+    private var marks: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -68,9 +69,12 @@ private final class Tour {
         guard ProcessInfo.processInfo.environment["FRAGMENTS_DIR"] != nil else {
             throw Problem("no folder to rearrange: point FRAGMENTS_DIR at a copy of fixtures/, as bin/renders does")
         }
+        mark("tour began")
         // The Actions views need the actions compiled; a first build takes a few seconds.
         try await actionsSettled()
+        mark("actions compiled")
         for _ in 0..<50 where Updater.shared.available == nil { try await Task.sleep(for: .milliseconds(100)) }
+        mark("update known")
         guard let update = Updater.shared.available else {
             throw Problem("no update to draw: point FRAGMENTS_RELEASES at a newer release, as bin/renders does")
         }
@@ -81,7 +85,15 @@ private final class Tour {
         try await listVariants()
         try await actionsVariants()
         try await settingsVariants()
+        mark("panel toured")
         try await outsideThePanel()
+        mark("tour ended")
+    }
+
+    /// For now, to see where a renders job's time goes: when the tour got where, in timing.txt beside the pictures.
+    private func mark(_ what: String) {
+        marks.append("\(Date().timeIntervalSince1970) \(what)")
+        try? Data((marks.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "timing.txt"))
     }
 
     // MARK: Steps
