@@ -9,31 +9,46 @@
 # Same machine, same fixtures: a screen nobody changed comes out identical (to a grey level), so a difference is the
 # change. Fails, after writing all of the above, when the tour stopped early or a branch of view code ran for no
 # picture.
+#
+# Both of those run every stage in turn. CI runs the stages on different machines, and hands what each one made to
+# the next:
+#   bin/renders build                    this branch's app, built to count every region of code that runs
+#   bin/renders tour                     that app's pictures and what had run by each: head/ and coverage/
+#   bin/renders base REF                 REF's pictures: base/
+#   bin/renders report [--against REF]   the answers, the variant map and the report, from head/, coverage/ and base/
 # Needs a logged-in desktop; keeps the display awake itself (asleep, every image is blank).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 out=$root/tmp/renders
-against=""
-if [ "${1:-}" = "--against" ]; then against=${2:?usage: bin/renders [--against REF]}; fi
+usage="usage: bin/renders [--against REF | build | tour | base REF | report [--against REF]]"
 caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
 
-# Builds the tree in $1 and renders it into $2. With a folder in $3 the build counts every region of code that runs
-# (llvm's coverage), and the tour leaves there the counters as they stood at each picture.
-render() {
-  local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures settings=() profile=()
-  if [ -n "$coverage" ]; then
+# Builds the tree in $1. With "counted" in $2 the build counts every region of code that runs (llvm's coverage).
+build() {
+  local tree=$1 settings=()
+  if [ "${2:-}" = counted ]; then
     # Without the debug dylib the app's code is in the app's own binary: one image, one set of counters.
     settings=(OTHER_SWIFT_FLAGS='$(inherited) -profile-generate -profile-coverage-mapping'
       OTHER_LDFLAGS='$(inherited) -fprofile-instr-generate' ENABLE_DEBUG_DYLIB=NO)
+  fi
+  (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
+    ${settings[@]+"${settings[@]}"})
+}
+
+# Tours the app built in the tree in $1 and leaves its pictures in $2. With a folder in $3, an app built to count
+# leaves there the counters as they stood at each picture.
+tour() {
+  local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures profile=()
+  local app=$tree/build/DerivedData/Build/Products/Debug/Fragments.app
+  [ -d "$app" ] || { echo "No app at $app: bin/renders build makes it." >&2; exit 1; }
+  if [ -n "$coverage" ]; then
     rm -rf "$coverage"
     mkdir -p "$coverage"
     # %c keeps the file in step with the counters while the app runs, so the tour can copy it at any picture.
     profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw%c")
   fi
-  (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
-    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
-    ${settings[@]+"${settings[@]}"})
   # One fixed path for both renders, so what a broken action's compiler prints matches too.
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
@@ -43,10 +58,11 @@ render() {
   # keep every screen identical from one render to the next.
   open -n -W --env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 \
     --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
-    ${profile[@]+"${profile[@]}"} "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
+    ${profile[@]+"${profile[@]}"} "$app" \
     --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1
-  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; failed=1; fi
+  # The report says what a tour that stopped early means for its pictures, and fails the run.
+  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; fi
 }
 
 # Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
@@ -62,21 +78,59 @@ export_coverage() {
 # Says where the run has got to.
 stage() { echo "▸ $1"; }
 
-failed=0
-rm -rf "$out/base" "$out/report"  # a run with nothing to compare leaves neither behind
-stage "Build this branch and tour it: a picture of every screen, and what had run by each"
-render "$root" "$out/head" "$out/coverage"
-stage "Read each picture's counters"
-export_coverage "$out/coverage"
-if [ -n "$against" ]; then
+build_head() {
+  stage "Build this branch, counting every region of code that runs"
+  build "$root" counted
+}
+
+tour_head() {
+  stage "Tour this branch: a picture of every screen, and what had run by each"
+  tour "$root" "$out/head" "$out/coverage"
+  stage "Read each picture's counters"
+  export_coverage "$out/coverage"
+}
+
+# $1 is the ref the base is: built in a worktree, toured from this branch's fixtures.
+tour_base() {
+  local tree=$out/base-tree
   stage "Build the base and tour it from the same fixtures"
-  tree=$out/base-tree
   git worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
-  git worktree add --detach --quiet "$tree" "$against"
-  render "$tree" "$out/base"
+  git worktree add --detach --quiet "$tree" "$1"
+  build "$tree"
+  tour "$tree" "$out/base"
   git worktree remove --force "$tree"
-fi
-stage "Give every screen its answer, match every branch of view code to a picture, write the report"
-ruby "$root/renders/report.rb" "$out" ${against:+--against "$against"} || failed=1
-stage "Pass only if the tour finished and every branch has a picture"
-exit $failed
+}
+
+# $1 is what base/ was drawn from, or nothing when there is no base.
+report() {
+  if [ -z "$1" ]; then rm -rf "$out/base" "$out/report"; fi  # nothing to compare leaves neither behind
+  stage "Give every screen its answer, match every branch of view code to a picture, write the report"
+  local status=0
+  ruby "$root/renders/report.rb" "$out" ${1:+--against "$1"} || status=$?
+  stage "Pass only if the tour finished and every branch has a picture"
+  return $status
+}
+
+# The ref after --against in the arguments, or nothing.
+against() {
+  case "${1:-}" in
+    "") ;;
+    --against) echo "${2:?$usage}" ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+}
+
+case "${1:-}" in
+  build) build_head ;;
+  tour) tour_head ;;
+  base) tour_base "${2:?$usage}" ;;
+  report) ref=$(against "${@:2}"); report "$ref" ;;
+  *)
+    ref=$(against "$@")
+    rm -rf "$out/base" "$out/report"
+    build_head
+    tour_head
+    if [ -n "$ref" ]; then tour_base "$ref"; fi
+    report "$ref"
+    ;;
+esac
