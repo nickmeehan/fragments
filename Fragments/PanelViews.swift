@@ -422,30 +422,14 @@ struct ActionSettingsView: View {
             }
             .foregroundStyle(.secondary)
         case .text, .folder:
-            let shown = stored ?? spec.placeholder ?? spec.defaultValue ?? ""
             Group {
-                if FieldProbe.overlaid {
-                    Text(shown.isEmpty ? " " : shown)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .opacity(editing ? 0 : 1)
-                        .accessibilityHidden(editing)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .topLeading) {
-                            if editing {
-                                TextField(spec.placeholder ?? "", text: $model.settingDraft)
-                                    .textFieldStyle(.plain)
-                                    .focused($focused)
-                                    .modifier(TakesFocus(focused: $focused))
-                            }
-                        }
-                } else if editing {
+                if editing {
                     TextField(spec.placeholder ?? "", text: $model.settingDraft)
                         .textFieldStyle(.plain)
                         .focused($focused)
                         .modifier(TakesFocus(focused: $focused))
                 } else {
-                    Text(shown)
+                    Text(stored ?? spec.placeholder ?? spec.defaultValue ?? "")
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -458,13 +442,6 @@ struct ActionSettingsView: View {
                     .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
         }
     }
-}
-
-/// For now, for the tour's probe: draws a setting's field laid over the text it replaces, from the top, so the row
-/// keeps the size the text gave it whatever height the field takes.
-@MainActor
-enum FieldProbe {
-    static var overlaid = false
 }
 
 /// ↩ on an action that didn't compile: the compiler's words, and the way to its folder.

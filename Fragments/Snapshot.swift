@@ -49,7 +49,6 @@ private final class Tour {
     /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
-    private var fields: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -290,7 +289,7 @@ private final class Tour {
         try await picture("action-remind-set")
         try await selectSetting("note")
         try await press(.enter([]))
-        try await pictureOfFirstEdit("action-remind-editing")
+        try await picture("action-remind-editing")
         try await press(.escape)
         try await step { Prefs.updateChoice(for: remind) { $0.settings = nil } }
         let actions = model.actions
@@ -398,132 +397,6 @@ private final class Tour {
         try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
-    /// For now, while the settings field that sometimes comes out taller is looked into. It was as tall as the list's
-    /// filter, the field that had the keyboard before it, so after the picture this goes from that filter into the
-    /// setting's field forty times: how the field stands as it settles (every 5 ms in half the rounds, in case
-    /// watching changes it), and every other round with the field laid over its text (`FieldProbe.overlaid`), to see
-    /// whether that keeps the row as it was. In field-probe.txt beside the pictures, with a picture of each round in
-    /// field-probe/.
-    private func pictureOfFirstEdit(_ name: String) async throws {
-        try await picture(name)
-        noteField("first \(fieldState()) \(fieldDetail())")
-        let specs = model.action(remind)?.manifest?.settings ?? []
-        guard let note = specs.firstIndex(where: { $0.key == "note" }),
-            let row = model.actions.firstIndex(where: { $0.id == remind && !$0.isDictation })
-        else { throw Problem("no note setting on \(remind)") }
-        for round in 0..<40 {
-            FieldProbe.overlaid = !round.isMultiple(of: 2)
-            let dense = round % 4 < 2
-            panel.showList()
-            try await Task.sleep(for: .milliseconds(300))
-            let window = NSApp.window(withWindowNumber: panel.windowNumber)
-            let before = (window?.firstResponder as? NSTextView)?.font?.pointSize ?? 0
-            _ = model.handle(.command(AppModel.actionsChord))
-            try await Task.sleep(for: .milliseconds(150))
-            for _ in model.actions where model.actionSelection != row {
-                _ = model.handle(model.actionSelection > row ? .up : .down)
-            }
-            _ = model.handle(.enter([]))
-            for _ in specs where model.settingSelection != note {
-                _ = model.handle(model.settingSelection > note ? .up : .down)
-            }
-            try await Task.sleep(for: .milliseconds(150))
-            let shared = (window?.fieldEditor(false, for: nil) as? NSTextView)?.font?.pointSize ?? 0
-            let start = ContinuousClock.now
-            _ = model.handle(.enter([]))
-            var seen = ""
-            var watched: [String] = []
-            for _ in 0..<140 {
-                try await Task.sleep(for: .milliseconds(5))
-                let now = fieldState()
-                if dense, now != seen {
-                    seen = now
-                    watched.append("+\(Int((ContinuousClock.now - start) / .milliseconds(1))) \(now)")
-                }
-            }
-            let layout = FieldProbe.overlaid ? "overlaid" : "as-is"
-            noteField(
-                "round \(round) \(layout) \(dense ? "dense" : "light") filterFont=\(before) sharedFont=\(shared) "
-                    + "editing=\(model.isEditingSetting) \(fieldState()) \(fieldDetail())")
-            for line in watched { noteField("  " + line) }
-            try probePicture(String(format: "%02d-", round) + layout)
-            if probedField?.frame.height != 16 {
-                try await Task.sleep(for: .milliseconds(1500))
-                noteField("  later \(fieldState()) \(fieldDetail())")
-                model.settingDraft = "x"
-                try await Task.sleep(for: .milliseconds(300))
-                noteField("  typed \(fieldState()) \(fieldDetail())")
-                try probePicture(String(format: "%02d-", round) + layout + "-typed")
-                model.settingDraft = ""
-                try await Task.sleep(for: .milliseconds(300))
-                noteField("  emptied \(fieldState()) \(fieldDetail())")
-            }
-        }
-        // As the tour was: typing into Note, the field as it is on main, what the probe drew counted for no picture.
-        FieldProbe.overlaid = false
-        panel.showList()
-        _ = model.handle(.command(AppModel.actionsChord))
-        for _ in model.actions where model.actionSelection != row {
-            _ = model.handle(model.actionSelection > row ? .up : .down)
-        }
-        _ = model.handle(.enter([]))
-        for _ in specs where model.settingSelection != note {
-            _ = model.handle(model.settingSelection > note ? .up : .down)
-        }
-        _ = model.handle(.enter([]))
-        undrawn = true
-    }
-
-    private var probedField: NSTextField? {
-        NSApp.window(withWindowNumber: panel.windowNumber)?.contentView?.all(NSTextField.self).first { $0.isEditable }
-    }
-
-    /// Read without asking the field to measure itself.
-    private func fieldState() -> String {
-        guard let field = probedField else { return "no field" }
-        let responder = field.window?.firstResponder as? NSTextView
-        let mark = responder.map { $0.isFieldEditor ? "F" : "E" } ?? "-"
-        var above: [String] = []
-        var view = field.superview
-        while let next = view, above.count < 4 {
-            above.append("\(next.frame.height)")
-            view = next.superview
-        }
-        return "\(mark) frame=\(field.frame.height) bordered=\(field.isBordered) bezeled=\(field.isBezeled) "
-            + "editing=\(field.currentEditor() != nil) font=\(field.font?.pointSize ?? 0) "
-            + "editorFont=\((field.currentEditor() as? NSTextView)?.font?.pointSize ?? 0) "
-            + "above=\(above.joined(separator: ","))"
-    }
-
-    private func fieldDetail() -> String {
-        guard let field = probedField else { return "" }
-        let text = field.currentEditor() as? NSTextView
-        let typing = text?.typingAttributes[.font] as? NSFont
-        return "intrinsic=\(field.intrinsicContentSize.height) fitting=\(field.fittingSize.height) "
-            + "cell=\(field.cell?.cellSize.height ?? 0) editor=\(text?.frame.height ?? 0) "
-            + "editorFont=\(text?.font?.pointSize ?? 0) typing=\(typing?.pointSize ?? 0) "
-            + "size=\(field.controlSize.rawValue) bezel=\(field.bezelStyle.rawValue) "
-            + "background=\(field.drawsBackground) ring=\(field.focusRingType.rawValue) "
-            + "lines=\(field.maximumNumberOfLines) single=\(field.usesSingleLineMode) "
-            + "wraps=\(field.cell?.wraps ?? false) chars=\(field.stringValue.count)"
-    }
-
-    private func noteField(_ line: String) {
-        fields.append(line)
-        try? Data((fields.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "field-probe.txt"))
-    }
-
-    private func probePicture(_ name: String) throws {
-        guard
-            let image = CGWindowListCreateImage(
-                .null, .optionIncludingWindow, CGWindowID(panel.windowNumber), [.boundsIgnoreFraming, .bestResolution]),
-            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        else { return }
-        let folder = directory.appending(path: "field-probe")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try png.write(to: folder.appending(path: "\(name).png"))
-    }
-
     private func image(_ window: CGWindowID, as name: String) throws {
         // ponytail: CGWindowListCreateImage is deprecated, but ScreenCaptureKit prompts for Screen Recording
         // even for our own window. Switch when Apple offers a permission-free replacement.
@@ -570,10 +443,5 @@ extension NSView {
     /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
-    }
-
-    /// This view and every one inside it, of the given class.
-    fileprivate func all<V: NSView>(_ kind: V.Type) -> [V] {
-        ((self as? V).map { [$0] } ?? []) + subviews.flatMap { $0.all(kind) }
     }
 }
