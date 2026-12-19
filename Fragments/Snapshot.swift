@@ -399,6 +399,7 @@ private final class Tour {
         try await Task.sleep(for: wait)
         let number = window ?? panel.windowNumber
         noteFocus(name, in: NSApp.window(withWindowNumber: number), "asked")
+        try? imageBeforeCaret(CGWindowID(number), as: name)
         if showCaret(in: NSApp.window(withWindowNumber: number)) {
             try await Task.sleep(for: .milliseconds(100))  // a frame or two, for the caret
         }
@@ -455,10 +456,12 @@ private final class Tour {
 
     private func noteArrival(_ round: Int, _ change: String) async throws {
         let window = NSApp.window(withWindowNumber: panel.windowNumber)
+        // E an editor, F a field, - neither.
         var marks = ""
         for wait in [1, 29, 70, 200, 400] {
             try await Task.sleep(for: .milliseconds(wait))
-            marks += window?.firstResponder is NSTextView ? "1" : "0"
+            let text = window?.firstResponder as? NSTextView
+            marks += text.map { $0.isFieldEditor ? "F" : "E" } ?? "-"
         }
         let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
         arrivals.append("\(round) \(change) \(marks) \(responder) key=\(window?.isKeyWindow ?? false)")
@@ -474,6 +477,18 @@ private final class Tour {
         guard let text = window?.firstResponder as? NSTextView else { return false }
         text.updateInsertionPointStateAndRestartTimer(true)
         return true
+    }
+
+    /// For now: the same picture before the caret is asked for, in before-caret/, to see whether asking changes it.
+    private func imageBeforeCaret(_ window: CGWindowID, as name: String) throws {
+        guard
+            let image = CGWindowListCreateImage(
+                .null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution]),
+            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return }
+        let folder = directory.appending(path: "before-caret")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: folder.appending(path: "\(name).png"))
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {
