@@ -108,7 +108,7 @@ enum Snapshot {
         profiles += 1
     }
 
-    private static var openMenu: NSMenu?
+    private static let opened = OpenedMenu()
     private static var menuProblem: (any Error)?
 
     /// The menu bar item's menu, as a click opens it. The click returns only once the menu has closed, so a timer that
@@ -119,14 +119,10 @@ enum Snapshot {
         }
         guard let button = NSApp.windows.lazy.compactMap({ $0.contentView?.first(NSStatusBarButton.self) }).first
         else { throw Problem("no menu bar item to click") }
-        openMenu = nil
+        opened.menu = nil
         menuProblem = Problem("the menu bar item's menu didn't open")
-        let tracking = NotificationCenter.default.addObserver(
-            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
-        ) { began in
-            let menu = began.object as? NSMenu
-            MainActor.assumeIsolated { openMenu = menu }
-        }
+        NotificationCenter.default.addObserver(
+            opened, selector: #selector(OpenedMenu.began), name: NSMenu.didBeginTrackingNotification, object: nil)
         let timer = Timer(timeInterval: 1, repeats: false) { _ in
             MainActor.assumeIsolated {
                 for line in ownWindows() { note("on screen \(line)", in: directory) }
@@ -137,8 +133,8 @@ enum Snapshot {
                 } catch {
                     menuProblem = error
                 }
-                note("menu \(String(describing: openMenu?.items.map(\.title)))", in: directory)
-                openMenu?.cancelTrackingWithoutAnimation()
+                note("menu \(String(describing: opened.menu?.items.map(\.title)))", in: directory)
+                opened.menu?.cancelTrackingWithoutAnimation()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -146,10 +142,10 @@ enum Snapshot {
         button.performClick(nil)
         note("clicked", in: directory)
         try await Task.sleep(for: .milliseconds(1500))
-        NotificationCenter.default.removeObserver(tracking)
+        NotificationCenter.default.removeObserver(opened)
         if let menuProblem { throw menuProblem }
-        guard let openMenu else { throw Problem("the menu bar item's menu never said it opened") }
-        return openMenu
+        guard let menu = opened.menu else { throw Problem("the menu bar item's menu never said it opened") }
+        return menu
     }
 
     /// The window of this app's open menu, if one is on screen.
@@ -203,6 +199,16 @@ enum Snapshot {
         let file = directory.appending(path: "tour.log")
         let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
         try? Data((before + line + "\n").utf8).write(to: file)
+    }
+}
+
+/// Keeps the menu that opened last: the way to the one SwiftUI builds for the menu bar item.
+@MainActor
+private final class OpenedMenu: NSObject {
+    var menu: NSMenu?
+
+    @objc func began(_ notification: Notification) {
+        menu = notification.object as? NSMenu
     }
 }
 
