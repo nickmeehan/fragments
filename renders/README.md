@@ -119,10 +119,8 @@ Where they go:
   request artifact named `renders`, tied to the commit it drew.
 - The `renders` workflow artifact holds all of it with `head/` and `base/`: `gh run download <run id> -n renders`.
 
-One false alarm is known: the caret. A field that takes focus from another sometimes draws without its caret, so a
-screen with a field in it (`kickoffs`, `list-filter`, `detail`) can come out "changed" on a PR that never touched it.
-The report says where two pictures differ; a difference of some 60 pixels in a box 3 wide and 20 tall, at the end
-of a field's text, is the caret and nothing else.
+A screen with a field in it shows the field's caret, which `bin/renders` stops from blinking. A field drawn without
+one never took focus: that is the app's doing, not noise in the picture.
 
 A run with a gap still writes and publishes all of this, then fails. The report then opens by saying that "no change"
 is incomplete, and names the lines no picture drew.
