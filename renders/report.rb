@@ -20,6 +20,7 @@ module Renders
     # A pull request artifact takes this many pictures. Past it, the report names the file instead.
     PICTURES = 50
 
+    # `error` is why the run can't be trusted at all, as a sentence; nil when the tour finished and was counted.
     attr_reader :screens, :coverage, :error
 
     # `directory` is the renders folder; `root`, the checkout the app was built from; `against`, what base/ was
@@ -36,8 +37,14 @@ module Renders
       end
       @screens = Screens.sort(directory, order: exports.map(&:first))
       log = File.join(directory, "head", "error.txt")
-      @error = File.read(log, encoding: "UTF-8").strip if File.exist?(log)
-      @error ||= "no coverage was recorded, so nothing says what the pictures drew" unless coverage
+      if File.exist?(log)
+        @error = "The tour stopped early, so screens after that point have no picture: " +
+                 File.read(log, encoding: "UTF-8").strip
+      end
+      @error ||= "No counters were saved, so nothing says what the pictures drew." unless coverage
+      # A checkout the counters don't name (built somewhere else, or reached through a link) would match nothing
+      # and pass with nothing checked.
+      @error ||= "The counters name no view code under #{root}." if coverage && coverage.regions.empty?
     end
 
     def gaps
@@ -94,12 +101,13 @@ module Renders
       lines.join("\n")
     end
 
-    # What a failing run prints: each gap as `file:line: code`, and as an annotation on the PR's diff in CI.
-    def complaints
-      lines = error ? ["The tour stopped early: #{error}"] : []
+    # What a failing run prints: each gap as `file:line: code`, and with `annotations`, in the form GitHub Actions
+    # turns into a note on that line of the PR's diff.
+    def complaints(annotations: false)
+      lines = [error].compact
       gaps.each do |gap|
         lines << "#{gap}: `#{gap.code}` #{gap.why}"
-        next unless ENV["GITHUB_ACTIONS"]
+        next unless annotations
 
         lines << "::error file=#{gap.file},line=#{gap.line},title=No picture draws this::#{gap.why}. " \
                  "Add a step to the tour in Fragments/Snapshot.swift that reaches it, and a picture of it."
@@ -132,7 +140,7 @@ module Renders
     # Why the lists above can't be taken as the whole truth, as the lines of a GitHub alert.
     def warning
       lines = ["[!WARNING]", "**“No change” is incomplete.**"]
-      lines << "The tour stopped early, so screens after that point have no picture: #{error}" if error
+      lines << error if error
       unless gaps.empty?
         lines << "#{Variants.count(gaps.size, "branch", "branches")} of view code ran in no picture, " \
                  "so no picture here shows #{gaps.size == 1 ? "it" : "them"}:"
@@ -191,7 +199,7 @@ if $PROGRAM_NAME == __FILE__
   report.write
   puts report.summary
   unless report.complete?
-    warn report.complaints
+    warn report.complaints(annotations: ENV.key?("GITHUB_ACTIONS"))
     exit 1
   end
 end

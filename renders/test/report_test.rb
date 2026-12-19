@@ -97,6 +97,10 @@ class ReportTest < Minitest::Test
 
       refute report.complete?
       assert_equal ["Fragments/Panel.swift:3: `\"None\"` never ran"], report.complaints
+      assert_equal(
+        "::error file=Fragments/Panel.swift,line=3,title=No picture draws this::never ran. Add a step to the tour " \
+        "in Fragments/Snapshot.swift that reaches it, and a picture of it.",
+        report.complaints(annotations: true).last)
       summary = File.read("#{folder}/summary.md")
       assert_includes summary, "- No change: `panel`\n"
       assert_includes summary, "> **“No change” is incomplete.**\n> 1 branch of view code ran in no picture, " \
@@ -122,6 +126,17 @@ class ReportTest < Minitest::Test
       assert_equal "**Renders**: 1 screen, nothing to compare it with", summary.lines.first.chomp
       assert_includes summary, "The tour stopped early, so screens after that point have no picture: snapshot failed"
       refute File.exist?("#{folder}/report") # nothing to publish without a base
+    end
+  end
+
+  def test_counters_from_another_checkout_are_an_error_not_a_pass
+    in_folder do |root|
+      folder = renders(root, pictures: ["launch", "panel"])
+
+      report = Renders::Report.new(folder, root: "#{root}/elsewhere")
+
+      refute report.complete?
+      assert_equal ["The counters name no view code under #{root}/elsewhere."], report.complaints
     end
   end
 
