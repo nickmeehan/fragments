@@ -34,7 +34,6 @@ render() {
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
     ${settings[@]+"${settings[@]}"})
-  echo "⏱ built"  # for now, with the one below: where a renders job's time goes
   # One fixed path for both renders, so what a broken action's compiler prints matches too.
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
@@ -47,7 +46,6 @@ render() {
     ${profile[@]+"${profile[@]}"} "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
     --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1
-  echo "⏱ toured"
   if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; failed=1; fi
 }
 

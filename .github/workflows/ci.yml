@@ -64,21 +64,6 @@ jobs:
             tmp/renders/renders.json
             tmp/renders/summary.md
             tmp/renders/variants.md
-      # Temporary, for the benchmark below: what the report was written from, and what the Ruby wrote.
-      - name: Keep the report's input for the benchmark
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: bench-input
-          retention-days: 3
-          path: |
-            tmp/renders/head
-            tmp/renders/base
-            tmp/renders/coverage/*.json
-            tmp/renders/report/report.md
-            tmp/renders/renders.json
-            tmp/renders/summary.md
-            tmp/renders/variants.md
       - name: Show the variant map on the run's page
         if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
         run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
@@ -94,56 +79,6 @@ jobs:
             echo "Every picture is in this PR's \`renders\` artifact. The files: [renders]($ARTIFACT) · \`gh run download $GITHUB_RUN_ID -n renders\`"
           } > tmp/comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file tmp/comment.md --edit-last --create-if-none
-  bench:
-    # Temporary: the report step in Ruby, Python, JavaScript, TypeScript, Go and Rust, ten fresh runners each, on what
-    # the renders job above drew. Each job builds its one from cold, runs it five times and checks it wrote what the
-    # Ruby wrote (renders/bench/run.rb). The same runner as renders, since that is where the step runs.
-    needs: renders
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        tool: [ruby, python, js, ts, go, rust]
-        round: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: bench-input
-          path: tmp/bench-input
-      # The runner has the others on its path, and Go only in its tool cache: this puts it on the path. Its time is
-      # Go's to pay, and shows as this step's on the job.
-      - if: ${{ matrix.tool == 'go' }}
-        uses: actions/setup-go@v5
-        with:
-          go-version: 1.x
-          cache: false
-      - name: Build ${{ matrix.tool }} from cold, run it five times, check what it wrote
-        run: ruby renders/bench/run.rb ${{ matrix.tool }} tmp/bench-input tmp/bench ${{ matrix.round }}
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: bench-${{ matrix.tool }}-${{ matrix.round }}
-          retention-days: 3
-          path: tmp/bench/result.json
-  bench-summary:
-    # Temporary: every bench job's times in one table, on the run's page.
-    needs: bench
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bench-*-*
-          path: tmp/results
-      - name: Set them beside each other
-        run: ruby renders/bench/run.rb --summary tmp/results | tee -a "$GITHUB_STEP_SUMMARY"
   report:
     # The report goes on the PR as a pull request artifact: every screen's picture under its answer, tied to the
     # commit. A job of its own because attaching pictures needs to write to the repository, and this one runs none of
