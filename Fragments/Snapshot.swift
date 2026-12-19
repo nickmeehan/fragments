@@ -49,6 +49,7 @@ private final class Tour {
     /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
+    private var fields: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -290,6 +291,7 @@ private final class Tour {
         try await selectSetting("note")
         try await press(.enter([]))
         try await picture("action-remind-editing")
+        try await probeField()
         try await press(.escape)
         try await step { Prefs.updateChoice(for: remind) { $0.settings = nil } }
         let actions = model.actions
@@ -397,6 +399,79 @@ private final class Tour {
         try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
+    /// For now, while the settings field that once came out taller is looked into: into each of Remind's text settings
+    /// and out again, twenty times over, and how tall its field stood 1, 30, 100, 300 and 700 ms on. In
+    /// field-probe.txt beside the pictures, with a picture of each in field-probe/.
+    private func probeField() async throws {
+        noteField("first note " + fieldHeights() + " " + fieldFonts())
+        let keys = ["note", "list", "folder"]
+        let specs = model.action(remind)?.manifest?.settings ?? []
+        for round in 0..<60 {
+            let key = keys[round % keys.count]
+            try await probeEdit(key, among: specs)
+            var marks: [String] = []
+            for wait in [1, 29, 70, 200, 400] {
+                try await Task.sleep(for: .milliseconds(wait))
+                marks.append(fieldHeights())
+            }
+            noteField("\(round) \(key) " + marks.joined(separator: " | ") + " " + fieldFonts())
+            try probePicture(String(format: "%02d-", round) + key)
+        }
+        // As the tour was: typing into Note, with what the probe drew counted for no picture.
+        try await probeEdit("note", among: specs)
+        undrawn = true
+    }
+
+    /// Out of the field being typed in, to another setting, and into its field.
+    private func probeEdit(_ key: String, among specs: [SettingSpec]) async throws {
+        guard let row = specs.firstIndex(where: { $0.key == key }) else { throw Problem("no \(key) setting") }
+        _ = model.handle(.escape)
+        while model.settingSelection > row { _ = model.handle(.up) }
+        while model.settingSelection < row { _ = model.handle(.down) }
+        try await Task.sleep(for: .milliseconds(150))
+        _ = model.handle(.enter([]))
+    }
+
+    private var probedField: NSTextField? {
+        NSApp.window(withWindowNumber: panel.windowNumber)?.contentView?.all(NSTextField.self).first { $0.isEditable }
+    }
+
+    private func fieldHeights() -> String {
+        guard let field = probedField else { return "no field" }
+        let responder = field.window?.firstResponder as? NSTextView
+        let mark = responder.map { $0.isFieldEditor ? "F" : "E" } ?? "-"
+        let editor = field.currentEditor().map { "\($0.frame.height)" } ?? "none"
+        let id = UInt(bitPattern: ObjectIdentifier(field).hashValue) % 1000
+        return "\(mark) id=\(id) frame=\(field.frame.height) intrinsic=\(field.intrinsicContentSize.height) "
+            + "fitting=\(field.fittingSize.height) editor=\(editor)"
+    }
+
+    private func fieldFonts() -> String {
+        guard let field = probedField else { return "" }
+        let text = field.currentEditor() as? NSTextView
+        let typing = text?.typingAttributes[.font] as? NSFont
+        return "class=\(type(of: field)) font=\(field.font?.pointSize ?? 0) editorFont=\(text?.font?.pointSize ?? 0) "
+            + "typing=\(typing?.pointSize ?? 0) cell=\(field.cell?.cellSize.height ?? 0) "
+            + "chars=\(field.stringValue.count) placeholder=\(field.placeholderString ?? "nil") "
+            + "container=\(text?.textContainer?.size.height ?? 0) inset=\(text?.textContainerInset.height ?? 0)"
+    }
+
+    private func noteField(_ line: String) {
+        fields.append(line)
+        try? Data((fields.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "field-probe.txt"))
+    }
+
+    private func probePicture(_ name: String) throws {
+        guard
+            let image = CGWindowListCreateImage(
+                .null, .optionIncludingWindow, CGWindowID(panel.windowNumber), [.boundsIgnoreFraming, .bestResolution]),
+            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return }
+        let folder = directory.appending(path: "field-probe")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: folder.appending(path: "\(name).png"))
+    }
+
     private func image(_ window: CGWindowID, as name: String) throws {
         // ponytail: CGWindowListCreateImage is deprecated, but ScreenCaptureKit prompts for Screen Recording
         // even for our own window. Switch when Apple offers a permission-free replacement.
@@ -443,5 +518,10 @@ extension NSView {
     /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
+    }
+
+    /// This view and every one inside it, of the given class.
+    fileprivate func all<V: NSView>(_ kind: V.Type) -> [V] {
+        ((self as? V).map { [$0] } ?? []) + subviews.flatMap { $0.all(kind) }
     }
 }
