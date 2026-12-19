@@ -1,0 +1,117 @@
+# Temporary: where a clean build's time goes on a runner, and what each way of keeping part of it buys. Removed once
+# the numbers are in.
+name: probe
+on:
+  pull_request:
+    paths: [.github/workflows/probe.yml]
+env:
+  XCB: >-
+    xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 build-for-testing
+jobs:
+  where:
+    # Every line of a clean build, each with the time the runner printed it, and xcodebuild's own summary.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sysctl -n hw.ncpu hw.memsize
+          SECONDS=0; xcodebuild -version; echo "xcodebuild -version: $SECONDS s"
+          swift --version
+          SECONDS=0; bin/setup; echo "bin/setup: $SECONDS s"
+      - run: |
+          SECONDS=0; $XCB -showBuildTimingSummary; echo "clean build: $SECONDS s"
+      - run: du -sh build/DerivedData build/DerivedData/* build/DerivedData/Build/* build/DerivedData/Build/Intermediates.noindex/* 2>/dev/null || true
+
+  kept-by-content:
+    # Xcode's compilation cache: what each compile made, kept under a name made from everything that went into it.
+    # Built once to fill it, then again from nothing else, as a later run would with the cache handed to it.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: |
+          mkdir -p tmp
+          cache="COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH=$PWD/tmp/cas"
+          $XCB -showBuildSettings $cache 2>/dev/null | grep -i -E "COMPILATION_CACHE|COMPILE_CACHE" | sort -u || true
+          SECONDS=0; $XCB $cache > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }; echo "filling the cache: $SECONDS s"
+          du -sh tmp/cas build/DerivedData; find tmp/cas -type f | wc -l
+          rm -rf build/DerivedData
+          SECONDS=0; $XCB $cache -showBuildTimingSummary > tmp/2.log 2>&1 || { tail -60 tmp/2.log; exit 1; }
+          echo "from the cache alone: $SECONDS s"
+          sed -n '/Build Timing Summary/,$p' tmp/2.log
+          grep -c -i "cache hit" tmp/2.log || true; grep -c -i "cache miss" tmp/2.log || true
+          rm -rf build/DerivedData
+          SECONDS=0; $XCB > tmp/3.log 2>&1 || { tail -60 tmp/3.log; exit 1; }; echo "a clean build on the same warm Mac, no cache: $SECONDS s"
+          SECONDS=0; tar -cf tmp/cas.tar -C tmp cas; echo "tar the cache: $SECONDS s"; ls -l tmp/cas.tar
+
+  kept-folder:
+    # The build folder kept whole. A fresh checkout stamps every file of the repository with the present, so
+    # everything made from the repository is made again and only what came from the SDK is reused.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: |
+          mkdir -p tmp
+          SECONDS=0; $XCB > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }; echo "clean build: $SECONDS s"
+          du -sh build/DerivedData build/DerivedData/* build/DerivedData/Build/* 2>/dev/null || true
+          SECONDS=0; tar -cf tmp/dd.tar build/DerivedData; echo "tar the folder: $SECONDS s"; ls -l tmp/dd.tar
+          sleep 2
+          git ls-files -z | xargs -0 touch
+          rm -rf Fragments.xcodeproj && bin/setup
+          SECONDS=0; $XCB -showBuildTimingSummary > tmp/2.log 2>&1 || { tail -60 tmp/2.log; exit 1; }
+          echo "every file of the repository touched: $SECONDS s"
+          sed -n '/Build Timing Summary/,$p' tmp/2.log
+          grep -c -E "^(SwiftCompile|SwiftDriver|CompileC|Ld|CodeSign|PrecompileModule|ScanDependencies|SwiftEmitModule) " tmp/1.log || true
+          grep -o -E "^(SwiftCompile|SwiftDriver|CompileC|Ld|CodeSign|PrecompileModule|ScanDependencies|SwiftEmitModule) " tmp/1.log | sort | uniq -c
+          grep -o -E "^(SwiftCompile|SwiftDriver|CompileC|Ld|CodeSign|PrecompileModule|ScanDependencies|SwiftEmitModule) " tmp/2.log | sort | uniq -c
+          SECONDS=0; $XCB > tmp/3.log 2>&1 || { tail -60 tmp/3.log; exit 1; }; echo "nothing touched: $SECONDS s"
+
+  around-a-test:
+    # What a Mac spends around its UI tests: the shortest test alone, every line with its time, then once more on the
+    # same Mac to see what only the first run pays.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci xcodegen ui-build
+      - run: sudo automationmodetool enable-automationmode-without-authentication
+      - run: |
+          SECONDS=0
+          xcodebuild test-without-building -xctestrun build/DerivedData/Build/Products/*.xctestrun \
+            -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 \
+            -resultBundlePath build/DerivedData/Logs/Test/first.xcresult \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testGlobalHotkeyOpensCapture
+          echo "first: $SECONDS s"
+      - run: |
+          SECONDS=0
+          xcodebuild test-without-building -xctestrun build/DerivedData/Build/Products/*.xctestrun \
+            -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 \
+            -resultBundlePath build/DerivedData/Logs/Test/second.xcresult \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testGlobalHotkeyOpensCapture
+          echo "second: $SECONDS s"
+      - run: du -sh build/DerivedData/Logs/Test/*.xcresult && plutil -p build/DerivedData/Build/Products/*.xctestrun | head -80
+
+  whole-module:
+    # One compiler job a module instead of one a file: fewer starts on a Mac with three cores.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: |
+          mkdir -p tmp
+          SECONDS=0; $XCB SWIFT_COMPILATION_MODE=wholemodule -showBuildTimingSummary > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }
+          echo "whole module: $SECONDS s"
+          sed -n '/Build Timing Summary/,$p' tmp/1.log
+
+  no-index:
+    # Without the index Xcode's editor uses, which nothing on a runner reads.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: |
+          mkdir -p tmp
+          SECONDS=0; $XCB COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }
+          echo "no index: $SECONDS s"
+          sed -n '/Build Timing Summary/,$p' tmp/1.log
