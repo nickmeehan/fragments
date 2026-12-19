@@ -53,7 +53,7 @@ struct CaptureView: View {
             }
         }
         .padding(16)
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .modifier(TakesFocus(focused: $focused))
     }
 }
 
@@ -67,7 +67,7 @@ struct DetailView: View {
             Footer(["esc back (saves)"])
         }
         .padding(16)
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .modifier(TakesFocus(focused: $focused))
     }
 }
 
@@ -153,7 +153,7 @@ private struct Row: View {
                     .font(.fragmentHeading)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    .onAppear { DispatchQueue.main.async { focused = true } }
+                    .modifier(TakesFocus(focused: $focused))
                     .accessibilityIdentifier("title")
             } else {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
@@ -179,6 +179,23 @@ private struct Editor: View {
             .scrollContentBackground(.hidden)
             .focused(focused)
             .accessibilityIdentifier("draft")
+    }
+}
+
+/// Gives a field the keyboard as its screen appears, and again whenever `wanted` turns back on. It asks for a third
+/// of a second, not once: asked once, a field sometimes never took focus, and typing went nowhere.
+private struct TakesFocus: ViewModifier {
+    let focused: FocusState<Bool>.Binding
+    var wanted = true
+
+    func body(content: Content) -> some View {
+        content.task(id: wanted) {
+            guard wanted else { return }
+            for _ in 0..<10 {
+                if !focused.wrappedValue { focused.wrappedValue = true }
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            }
+        }
     }
 }
 
@@ -244,8 +261,7 @@ private struct FilterField: View {
         }
         .font(.system(size: 17))
         .padding(.horizontal, 8)
-        .onAppear { if focus { DispatchQueue.main.async { focused = true } } }
-        .onChange(of: focus) { _, on in if on { DispatchQueue.main.async { focused = true } } }
+        .modifier(TakesFocus(focused: $focused, wanted: focus))
     }
 }
 
@@ -411,7 +427,7 @@ struct ActionSettingsView: View {
                     TextField(spec.placeholder ?? "", text: $model.settingDraft)
                         .textFieldStyle(.plain)
                         .focused($focused)
-                        .onAppear { DispatchQueue.main.async { focused = true } }
+                        .modifier(TakesFocus(focused: $focused))
                 } else {
                     Text(stored ?? spec.placeholder ?? spec.defaultValue ?? "")
                         .foregroundStyle(.secondary)
