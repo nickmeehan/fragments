@@ -394,7 +394,21 @@ private final class Tour {
         _ name: String, of window: Int? = nil, after wait: Duration = .milliseconds(700)
     ) async throws {
         try await Task.sleep(for: wait)
-        try image(CGWindowID(window ?? panel.windowNumber), as: name)
+        let number = window ?? panel.windowNumber
+        if showCaret(in: NSApp.window(withWindowNumber: number)) {
+            try await Task.sleep(for: .milliseconds(100))  // a frame or two, for the caret
+        }
+        try image(CGWindowID(number), as: name)
+    }
+
+    /// Draws the caret of the field that has focus, and says whether one has. `bin/renders` stops the caret's blink,
+    /// so that a picture doesn't depend on its phase; but then a field that took focus from another, which AppKit
+    /// sometimes leaves with its caret off until the next blink, would stay without one. With the caret always asked
+    /// for, a field drawn without it is a field that never got focus, and that is worth seeing.
+    private func showCaret(in window: NSWindow?) -> Bool {
+        guard let text = window?.firstResponder as? NSTextView else { return false }
+        text.updateInsertionPointStateAndRestartTimer(true)
+        return true
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {
