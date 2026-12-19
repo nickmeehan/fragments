@@ -15,12 +15,13 @@ struct Rex: LaunchAction {
     @Setting("Model", placeholder: "default") var model: String?
     @Setting("Effort", choices: ["low", "medium", "high", "xhigh", "max"]) var effort: String?
     @Setting("Permission mode", placeholder: "default") var permissionMode: String?
+    @Setting("Script", placeholder: "Claude Code") var script: String?
 
     /// The session is Rex's, found again by its id whatever it is called. The conversation is Claude's, chosen here, so
     /// attach can `claude --resume` it whatever happened to Rex.
     func start(_ fragment: Fragment) throws -> Session {
         let conversation = UUID().uuidString.lowercased()
-        let id = try open(fragment, in: folder, running: claude(fragment, sessionID: conversation))
+        let id = try open(fragment, in: folder, mode: .start, conversation: conversation)
         _ = show(id)
         return Session(id: id, folder: folder, resume: conversation)
     }
@@ -31,7 +32,7 @@ struct Rex: LaunchAction {
         let found = try running(fragment, in: session)
         let id =
             try found
-            ?? open(fragment, in: session.folder ?? folder, running: ["claude", "--resume", session.conversation])
+            ?? open(fragment, in: session.folder ?? folder, mode: .resume, conversation: session.conversation)
         if let problem = show(id), found != nil {
             throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }
@@ -42,6 +43,7 @@ struct Rex: LaunchAction {
     func retitle(_ fragment: Fragment, in session: Session) throws {
         guard let id = try running(fragment, in: session) else { return }
         try name(id, after: fragment)
+        try renameAgent(fragment, in: session, rexID: id)
     }
 
     /// Closes the session ↩ would show, Claude with it. The conversation stays on disk, so a fragment taken back out of
@@ -61,27 +63,43 @@ struct Rex: LaunchAction {
         let labels = Rex.labels(in: listed.output)
         var titles: [Fragment.ID: String?] = [:]
         for fragment in fragments {
-            guard let id = fragment.session?.rexID, let label = labels[id] else { continue }
-            titles[fragment.id] = label == "frag-\(fragment.id)" ? nil : label
+            guard let session = fragment.session, let id = session.rexID, let label = labels[id] else { continue }
+            let title = label == "frag-\(fragment.id)" ? nil : label
+            titles[fragment.id] = title
+            if let title, title != fragment.title {
+                var renamed = fragment
+                renamed.title = title
+                try? renameAgent(renamed, in: session, rexID: id)
+            }
         }
         return titles
     }
 
-    /// Claude Code starting conversation `sessionID` with your settings as flags. The thought goes after `--`, so one
-    /// that starts with a dash is a prompt, not an option.
-    func claude(_ fragment: Fragment, sessionID: String) -> [String] {
-        var claude = ["claude", "--session-id", sessionID]
-        if let model { claude += ["--model", model] }
-        if let effort { claude += ["--effort", effort] }
-        if let permissionMode { claude += ["--permission-mode", permissionMode] }
-        return claude + ["--", fragment.text]
+    func variables(
+        _ mode: ScriptMode, _ fragment: Fragment, folder: String, conversation: String
+    ) -> [String: String] {
+        [
+            "FRAGMENT_MODE": mode.rawValue, "FRAGMENT_ID": fragment.id, "FRAGMENT_TEXT": fragment.text,
+            "FRAGMENT_TITLE": fragment.title ?? "", "FRAGMENT_FOLDER": folder, "FRAGMENT_CONVERSATION": conversation,
+            "FRAGMENT_MODEL": model ?? "", "FRAGMENT_EFFORT": effort ?? "",
+            "FRAGMENT_PERMISSION_MODE": permissionMode ?? "",
+        ]
     }
 
-    /// Starts a session named after the fragment that runs `command` in `folder`; returns Rex's id for it. A title is
-    /// set by a rename, because `rex new` would read one that starts with a dash as a flag.
-    private func open(_ fragment: Fragment, in folder: String, running command: [String]) throws -> String {
-        let script = Rex.script(folder: folder, command: command, path: ProcessInfo.processInfo.environment["PATH"])
-        let created = try Rex.run(Rex.new(label: "frag-\(fragment.id)", folder: folder, script: script))
+    var scriptCommand: [String] {
+        guard let script else { return ["/bin/sh", "-c", Rex.claudeScript] }
+        return [NSString(string: script).expandingTildeInPath]
+    }
+
+    /// Starts a session named after the fragment in `folder`; returns Rex's id for it. A title is set by a rename,
+    /// because `rex new` would read one that starts with a dash as a flag.
+    private func open(_ fragment: Fragment, in folder: String, mode: ScriptMode, conversation: String) throws -> String
+    {
+        let created = try Rex.run(
+            Rex.new(
+                label: "frag-\(fragment.id)", folder: folder,
+                variables: Rex.assignments(variables(mode, fragment, folder: folder, conversation: conversation)),
+                runner: Rex.runner(path: ProcessInfo.processInfo.environment["PATH"]), command: scriptCommand))
         guard created.status == 0 else { throw Problem("Rex couldn't start the session.\n" + created.output) }
         guard let id = Rex.sessionID(in: created.output) else {
             throw Problem("Rex didn't say which session it started.\n" + created.output)
@@ -103,6 +121,18 @@ struct Rex: LaunchAction {
     private func name(_ id: String, after fragment: Fragment) throws {
         let renamed = try Rex.run(Rex.rename(sessionID: id, label: Rex.label(for: fragment)))
         guard renamed.status == 0 else { throw Problem("Rex couldn't rename the session.\n" + renamed.output) }
+    }
+
+    private func renameAgent(_ fragment: Fragment, in session: Session, rexID id: String) throws {
+        let listed = try Rex.run(Rex.rex(["block", "ls", "-s", id, "--json"]))
+        guard listed.status == 0, let block = Rex.firstBlock(in: listed.output) else { return }
+        let status = try Rex.run(Rex.rex(["block", "call", "-s", id, "-b", block, "program_status"]))
+        var values = variables(.rename, fragment, folder: session.folder ?? folder, conversation: session.conversation)
+        values["REX_SESSION"] = id
+        values["REX_BLOCK"] = block
+        values["FRAGMENT_AGENT_STATE"] = status.status == 0 ? Rex.programState(in: status.output) ?? "" : ""
+        let renamed = try Rex.run(Rex.assignments(values) + scriptCommand)
+        guard renamed.status == 0 else { throw Problem("The script couldn't rename the session.\n" + renamed.output) }
     }
 
     /// Shows the session in the Rex app; nil when it did, else Rex's reason (no app connected, Remote Control off).
@@ -143,22 +173,66 @@ extension Rex {
         (ProcessInfo.processInfo.environment["FRAGMENTS_REX"].map { ["/bin/sh", $0] } ?? ["rex"]) + arguments
     }
 
-    /// Runs `command` in `folder`, then drops into a login shell so the window survives. Rex's own PATH comes first,
-    /// as in any terminal it opens (nvm, asdf…); the one this action got from Fragments follows, so whatever found
-    /// `rex` here also finds `claude` there.
-    static func script(folder: String, command: [String], path: String?) -> String {
+    enum ScriptMode: String {
+        case start, resume, rename
+    }
+
+    static let claudeScript = """
+        case "$FRAGMENT_MODE" in
+        start)
+          set -- --session-id "$FRAGMENT_CONVERSATION"
+          [ -z "$FRAGMENT_MODEL" ] || set -- "$@" --model "$FRAGMENT_MODEL"
+          [ -z "$FRAGMENT_EFFORT" ] || set -- "$@" --effort "$FRAGMENT_EFFORT"
+          [ -z "$FRAGMENT_PERMISSION_MODE" ] || set -- "$@" --permission-mode "$FRAGMENT_PERMISSION_MODE"
+          [ -z "$FRAGMENT_TITLE" ] || set -- "$@" --name "$FRAGMENT_TITLE"
+          claude "$@" -- "$FRAGMENT_TEXT"
+          ;;
+        resume)
+          set -- --resume "$FRAGMENT_CONVERSATION"
+          [ -z "$FRAGMENT_TITLE" ] || set -- "$@" --name "$FRAGMENT_TITLE"
+          claude "$@"
+          ;;
+        rename)
+          case "$FRAGMENT_AGENT_STATE" in idle | done) ;; *) exit 0 ;; esac
+          [ -n "$FRAGMENT_TITLE" ] || exit 0
+          rex send -s "$REX_SESSION" -b "$REX_BLOCK" "/rename $FRAGMENT_TITLE" &&
+            rex send-key -s "$REX_SESSION" -b "$REX_BLOCK" enter
+          ;;
+        esac
+        """
+
+    static func assignments(_ variables: [String: String]) -> [String] {
+        variables.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+    }
+
+    /// Rex's own PATH comes first, as in any terminal it opens (nvm, asdf…); the one this action got from Fragments
+    /// follows, so whatever found `rex` here also finds `claude` there.
+    static func runner(path: String?) -> String {
         """
         \(path.map { #"export PATH="$PATH":"# + $0.quoted } ?? "")
-        cd \(folder.quoted) || exit 1
-        \(command.map(\.quoted).joined(separator: " "))
+        cd "$FRAGMENT_FOLDER" || exit 1
+        "$@"
         exec "${SHELL:-/bin/zsh}" -l
         """
     }
 
     /// Starts a session that runs the script through zsh's login environment, and prints the session as JSON. The
     /// script goes inline: Rex passes arguments through unchanged, so there's no file to write or clean up.
-    static func new(label: String, folder: String, script: String) -> [String] {
-        rex(["new", label, "--cwd", folder, "--shell", "zsh", "--keep-open", "--json", "--", "/bin/sh", "-c", script])
+    static func new(label: String, folder: String, variables: [String], runner: String, command: [String]) -> [String] {
+        rex(
+            ["new", label, "--cwd", folder, "--shell", "zsh", "--keep-open", "--json", "--", "/usr/bin/env"]
+                + variables + ["/bin/sh", "-c", runner, "fragments"] + command)
+    }
+
+    static func firstBlock(in output: String) -> String? {
+        let blocks = json(in: output)?["blocks"] as? [[String: Any]] ?? []
+        return blocks.compactMap { $0["block_id"] as? String }.min()
+    }
+
+    static func programState(in output: String) -> String? {
+        let records = json(in: output)?["records"] as? [[String: Any]] ?? []
+        let program = records.first { $0["id"] == nil } ?? records.first
+        return program?["state"] as? String
     }
 
     /// Renames a session by Rex's id. `--`, so a label that starts with a dash isn't read as a flag.

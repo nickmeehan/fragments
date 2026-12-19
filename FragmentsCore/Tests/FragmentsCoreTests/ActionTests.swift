@@ -393,6 +393,8 @@ private func bytes(_ parts: String...) -> Data {
         "session ls") [ -e ls-fails ] && { echo 'no server'; exit 1; } || cat sessions ;;
         "client list") echo '{"clients": [{"client_id": "client:app", "info": {"kind": "app"},
             "connection_state": "connected"}]}' ;;
+        "block ls") [ -e pane ] && echo '{"blocks": [{"block_id": "block:2"}, {"block_id": "block:1"}]}' ;;
+        "block call") cat status 2> /dev/null ;;
         *) if [ -e select-fails ]; then echo 'Turn on Remote Control'; exit 1; fi ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
@@ -402,6 +404,50 @@ private func bytes(_ parts: String...) -> Data {
         return rex
     }
 
+    private var bin: URL { folder.appending(path: "bin") }
+
+    private func executable(_ name: String, _ body: String) throws -> URL {
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let file = bin.appending(path: name)
+        try "#!/bin/sh\n\(body)\n".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
+    private var calls: [[String]] {
+        let logged = (try? String(contentsOf: folder.appending(path: "calls"), encoding: .utf8)) ?? ""
+        return logged.split(separator: "\u{1E}").map { call in
+            let words = call.split(separator: "\u{1F}", omittingEmptySubsequences: false).dropLast().map(String.init)
+            return [URL(filePath: words[0]).lastPathComponent] + words.dropFirst()
+        }
+    }
+
+    private func claudeScript(_ variables: [String: String]) throws -> [[String]] {
+        for program in ["claude", "rex"] {
+            _ = try executable(
+                program,
+                #"printf '%s\037' "$0" "$@" >> "\#(folder.path)/calls"; printf '\036' >> "\#(folder.path)/calls""#)
+        }
+        try? FileManager.default.removeItem(at: folder.appending(path: "calls"))
+        let ran = try Rex.run(
+            Rex.assignments(variables.merging(["PATH": "\(bin.path):/usr/bin:/bin"]) { $1 })
+                + ["/bin/sh", "-c", Rex.claudeScript])
+        #expect(ran.status == 0, "\(ran.output)")
+        return calls
+    }
+
+    private func loggingScript() throws -> String {
+        try executable(
+            "script", #"env | grep -E '^(FRAGMENT_[A-Z_]*|REX_SESSION|REX_BLOCK)=' | sort > "\#(folder.path)/env""#
+        )
+        .path
+    }
+
+    private var scriptSaw: [String] {
+        ((try? String(contentsOf: folder.appending(path: "env"), encoding: .utf8)) ?? "").split(separator: "\n")
+            .map(String.init)
+    }
+
     @Test func rexIsALaunchActionOnCommandShiftReturnWithClaudeCodesSettings() {
         let manifest = ActionProgram.manifest(of: Rex.self, type: .launch)
         #expect(manifest.name == "Rex")
@@ -409,33 +455,80 @@ private func bytes(_ parts: String...) -> Data {
         #expect(manifest.icon == "terminal")
         #expect(manifest.appBundleID == "com.superlogical.rex")
         #expect(manifest.startBringsAppForward == false)
-        #expect(manifest.settings.map(\.key) == ["folder", "model", "effort", "permissionMode"])
+        #expect(manifest.settings.map(\.key) == ["folder", "model", "effort", "permissionMode", "script"])
         #expect(manifest.settings[0].kind == .folder)
         #expect(manifest.settings[0].defaultValue == "~")
         #expect(manifest.settings[2].choices == ["low", "medium", "high", "xhigh", "max"])
+        #expect(manifest.settings[4].kind == .text)
+    }
+
+    @Test func theScriptGetsTheFragmentAndTheSettings() throws {
+        var fragment = sample
+        fragment.text = "--fix it's\nbroken"
+        fragment.title = "Login bug"
+        let tuned = try rex(settings: ["model": "opus", "effort": "high", "permissionMode": "plan"])
+        #expect(
+            tuned.variables(.start, fragment, folder: "/p", conversation: "sid") == [
+                "FRAGMENT_MODE": "start", "FRAGMENT_ID": "20261111-090000-00ff", "FRAGMENT_TEXT": "--fix it's\nbroken",
+                "FRAGMENT_TITLE": "Login bug", "FRAGMENT_FOLDER": "/p", "FRAGMENT_CONVERSATION": "sid",
+                "FRAGMENT_MODEL": "opus", "FRAGMENT_EFFORT": "high", "FRAGMENT_PERMISSION_MODE": "plan",
+            ])
+        let plain = try rex().variables(.resume, sample, folder: "/p", conversation: "sid")
+        #expect(plain["FRAGMENT_TITLE"] == "")
+        #expect(plain["FRAGMENT_MODEL"] == "")
     }
 
     @Test func claudeGetsTheThoughtAfterItsFlags() throws {
-        var fragment = sample
-        fragment.text = "--fix it's\nbroken"
-        #expect(try rex().claude(fragment, sessionID: "sid") == ["claude", "--session-id", "sid", "--", fragment.text])
-        let tuned = try rex(settings: ["model": "opus", "effort": "high", "permissionMode": "plan"])
+        let start = ["FRAGMENT_MODE": "start", "FRAGMENT_CONVERSATION": "sid", "FRAGMENT_TEXT": "--fix it's\nbroken"]
+        #expect(try claudeScript(start) == [["claude", "--session-id", "sid", "--", "--fix it's\nbroken"]])
+        let tuned = start.merging([
+            "FRAGMENT_MODEL": "opus", "FRAGMENT_EFFORT": "high", "FRAGMENT_PERMISSION_MODE": "plan",
+            "FRAGMENT_TITLE": "-login bug",
+        ]) { $1 }
         #expect(
-            tuned.claude(fragment, sessionID: "sid") == [
-                "claude", "--session-id", "sid", "--model", "opus", "--effort", "high", "--permission-mode", "plan",
-                "--", fragment.text,
+            try claudeScript(tuned) == [
+                [
+                    "claude", "--session-id", "sid", "--model", "opus", "--effort", "high", "--permission-mode",
+                    "plan", "--name", "-login bug", "--", "--fix it's\nbroken",
+                ]
             ])
     }
 
-    @Test func theScriptRunsTheCommandInTheFolderThenKeepsAShell() {
-        let script = Rex.script(
-            folder: "/Code/it's here", command: ["claude", "--", "--fix it's\nbroken"], path: "/a b")
+    @Test func claudeResumesTheConversationUnderTheTitle() throws {
         #expect(
-            script == """
-                export PATH="$PATH":'/a b'
-                cd '/Code/it'\\''s here' || exit 1
-                'claude' '--' '--fix it'\\''s
-                broken'
+            try claudeScript(["FRAGMENT_MODE": "resume", "FRAGMENT_CONVERSATION": "sid"]) == [
+                ["claude", "--resume", "sid"]
+            ])
+        #expect(
+            try claudeScript(["FRAGMENT_MODE": "resume", "FRAGMENT_CONVERSATION": "sid", "FRAGMENT_TITLE": "Login bug"])
+                == [["claude", "--resume", "sid", "--name", "Login bug"]])
+    }
+
+    @Test func claudeIsRenamedOnlyWhileItWaits() throws {
+        let rename = [
+            "FRAGMENT_MODE": "rename", "FRAGMENT_TITLE": "Login bug", "REX_SESSION": "session:s",
+            "REX_BLOCK": "block:b",
+        ]
+        for state in ["working", "blocked", "error", ""] {
+            #expect(try claudeScript(rename.merging(["FRAGMENT_AGENT_STATE": state]) { $1 }).isEmpty)
+        }
+        #expect(
+            try claudeScript(rename.merging(["FRAGMENT_AGENT_STATE": "done", "FRAGMENT_TITLE": ""]) { $1 }).isEmpty)
+        for state in ["idle", "done"] {
+            #expect(
+                try claudeScript(rename.merging(["FRAGMENT_AGENT_STATE": state]) { $1 }) == [
+                    ["rex", "send", "-s", "session:s", "-b", "block:b", "/rename Login bug"],
+                    ["rex", "send-key", "-s", "session:s", "-b", "block:b", "enter"],
+                ])
+        }
+    }
+
+    @Test func theRunnerRunsTheScriptInTheFolderThenKeepsAShell() {
+        #expect(
+            Rex.runner(path: "/a b's") == """
+                export PATH="$PATH":'/a b'\\''s'
+                cd "$FRAGMENT_FOLDER" || exit 1
+                "$@"
                 exec "${SHELL:-/bin/zsh}" -l
                 """)
     }
@@ -449,8 +542,18 @@ private func bytes(_ parts: String...) -> Data {
         #expect(session.folder == folder.path)
         let calls = log.split(separator: "\n")
         #expect(calls.first?.hasPrefix("new frag-20261111-090000-00ff --cwd \(folder.path) --shell zsh") == true)
-        #expect(log.contains("'claude' '--session-id' '\(conversation)' '--' 'buy stamps'"))
+        #expect(log.contains("-- /usr/bin/env FRAGMENT_CONVERSATION=\(conversation) "))
+        #expect(log.contains(" FRAGMENT_MODE=start "))
+        #expect(log.contains(" FRAGMENT_TEXT=buy stamps "))
+        #expect(log.contains(" fragments /bin/sh -c \(Rex.claudeScript)\n"))
         #expect(calls.suffix(2) == ["client list --json", "-C client:app do session.select session_id=session:new"])
+    }
+
+    @Test func aScriptYouSetRunsInPlaceOfClaude() throws {
+        try _ = rex(settings: ["script": "~/bin/start agent"]).start(sample)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        #expect(log.contains(" fragments \(home)/bin/start agent\n"))
+        #expect(!log.contains(Rex.claudeScript))
     }
 
     /// A fragment from before `resume:` kept Claude's id as its session: found by the name it was started under, and
@@ -479,7 +582,8 @@ private func bytes(_ parts: String...) -> Data {
             log.hasPrefix(
                 "session inspect --json -- session:gone\nsession inspect --json -- frag-20261111-090000-00ff\n"
                     + "new frag-20261111-090000-00ff --cwd \(folder.path)"))
-        #expect(log.contains("'claude' '--resume' 'sid'"))
+        #expect(log.contains(" FRAGMENT_CONVERSATION=sid "))
+        #expect(log.contains(" FRAGMENT_MODE=resume "))
         #expect(log.hasSuffix("do session.select session_id=session:new\n"))
         #expect(kept == Session(id: "session:new", folder: folder.path, resume: "sid"))
     }
@@ -510,9 +614,34 @@ private func bytes(_ parts: String...) -> Data {
         #expect(
             log.split(separator: "\n") == [
                 "session inspect --json -- session:started", "session rename -- session:alive Login bug",
+                "block ls -s session:alive --json",
             ])
         try rex("alive").retitle(sample, in: Session(id: "session:started", resume: "sid"))
-        #expect(log.hasSuffix("session rename -- session:alive frag-20261111-090000-00ff\n"))
+        #expect(log.contains("session rename -- session:alive frag-20261111-090000-00ff\n"))
+    }
+
+    @Test func retitleRunsTheScriptInTheSessionsFirstPane() throws {
+        var titled = sample
+        titled.title = "Login bug"
+        let rex = try rex(settings: ["script": loggingScript()], "alive", "pane")
+        try #"{"records": [{"id": "sub", "state": "working"}, {"state": "done", "app": "claude-code"}]}"#
+            .write(to: folder.appending(path: "status"), atomically: true, encoding: .utf8)
+        try rex.retitle(titled, in: Session(id: "session:started", folder: "/p", resume: "sid"))
+        #expect(
+            log.hasSuffix("block ls -s session:alive --json\nblock call -s session:alive -b block:1 program_status\n"))
+        #expect(
+            scriptSaw == [
+                "FRAGMENT_AGENT_STATE=done", "FRAGMENT_CONVERSATION=sid", "FRAGMENT_EFFORT=", "FRAGMENT_FOLDER=/p",
+                "FRAGMENT_ID=20261111-090000-00ff", "FRAGMENT_MODE=rename", "FRAGMENT_MODEL=",
+                "FRAGMENT_PERMISSION_MODE=", "FRAGMENT_TEXT=buy stamps", "FRAGMENT_TITLE=Login bug",
+                "REX_BLOCK=block:1", "REX_SESSION=session:alive",
+            ])
+    }
+
+    @Test func retitleSaysWhyTheScriptWouldNotRename() throws {
+        let failing = try executable("failing", "echo 'no agent here'; exit 2").path
+        let rex = try rex(settings: ["script": failing], "alive", "pane")
+        #expect(throws: Rex.Problem.self) { try rex.retitle(sample, in: Session(id: "session:started", resume: "sid")) }
     }
 
     /// Nothing running: nothing to rename. Attach opens it again under the new title.
@@ -566,7 +695,26 @@ private func bytes(_ parts: String...) -> Data {
             launched("z", Session(id: "session:a")),
         ])
         #expect(titles == ["x": "Renamed in Rex", "20261111-090000-00ff": nil])
-        #expect(log == "session ls --json\n")
+        #expect(log == "session ls --json\nblock ls -s session:a --json\n")
+    }
+
+    @Test func aNameChangedInRexRenamesTheAgentToo() throws {
+        let rex = try rex(settings: ["script": loggingScript()], "pane")
+        try """
+        {"sessions": [{"session_id": "session:a", "label": "Renamed in Rex"},
+          {"session_id": "session:b", "label": "Kept"}]}
+        """.write(to: folder.appending(path: "sessions"), atomically: true, encoding: .utf8)
+        var renamed = sample
+        renamed.session = Session(id: "session:a", resume: "s1")
+        var kept = sample
+        kept.id = "kept"
+        kept.title = "Kept"
+        kept.session = Session(id: "session:b", resume: "s2")
+        _ = try rex.titles(of: [renamed, kept])
+        #expect(!log.contains("session:b"))
+        #expect(scriptSaw.contains("FRAGMENT_TITLE=Renamed in Rex"))
+        #expect(scriptSaw.contains("FRAGMENT_MODE=rename"))
+        #expect(scriptSaw.contains("FRAGMENT_AGENT_STATE="))
     }
 
     @Test func titlesSayNothingWhenRexIsntAnswering() throws {
