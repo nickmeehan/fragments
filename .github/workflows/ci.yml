@@ -65,7 +65,6 @@ jobs:
             tmp/renders/renders.json
             tmp/renders/summary.md
             tmp/renders/variants.md
-            tmp/renders/coverage/*.json
       - name: Show the variant map on the run's page
         if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
         run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
