@@ -488,7 +488,7 @@ struct UpdateView: View {
     }
 
     private var footer: [String] {
-        if model.isInstalling { return ["installing \(model.update?.version ?? "")…"] }
+        if model.isInstalling, let update = model.update { return ["installing \(update.version)…"] }
         if let problem = model.updateProblem { return [problem] }
         return ["↩ install and relaunch", "esc close"]
     }
