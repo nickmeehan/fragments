@@ -166,12 +166,19 @@ private final class Tour {
             if model.mode != .actions { try await press(.escape) }
             try await press(.down)
         }
-        try await step { panel.showList() }
-        try await press(.enter([]))
+        // Straight to the first fragment: one step, so the list isn't drawn on the way and the editor's caret is
+        // where a first focus puts it.
+        try await step {
+            panel.showList()
+            _ = model.handle(.enter([]))
+        }
         try await picture("detail")
-        // Last, so the filter doesn't move the selection the detail screen opens.
-        try await press(.escape)
-        try await step { model.setListFilter("list") }
+        // Last, so the filter doesn't move the selection the detail screen opens. One step again: back in the list
+        // with the filter already typed.
+        try await step {
+            _ = model.handle(.escape)
+            model.setListFilter("list")
+        }
         try await picture("list-filter")
         try await step { panel.showUpdate(update) }
         try await picture("update")
