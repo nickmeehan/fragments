@@ -49,6 +49,7 @@ private final class Tour {
     /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
+    private var focus: [String] = []
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
@@ -395,10 +396,31 @@ private final class Tour {
     ) async throws {
         try await Task.sleep(for: wait)
         let number = window ?? panel.windowNumber
+        noteFocus(name, in: NSApp.window(withWindowNumber: number), "asked")
         if showCaret(in: NSApp.window(withWindowNumber: number)) {
             try await Task.sleep(for: .milliseconds(100))  // a frame or two, for the caret
         }
+        noteFocus(name, in: NSApp.window(withWindowNumber: number), "drawn")
         try image(CGWindowID(number), as: name)
+    }
+
+    /// For now, while the caret is looked into: which field has focus at each picture and how its caret stands, in
+    /// focus.txt beside the pictures.
+    private func noteFocus(_ name: String, in window: NSWindow?, _ moment: String) {
+        var parts = [name, moment, "key=\(window?.isKeyWindow ?? false)", "active=\(NSApp.isActive)"]
+        let responder = window?.firstResponder
+        parts.append("responder=\(responder.map { String(describing: type(of: $0)) } ?? "none")")
+        if let text = responder as? NSTextView {
+            let delegate = text.delegate.map { String(describing: type(of: $0)) } ?? "none"
+            parts.append("fieldEditor=\(text.isFieldEditor) selection=\(text.selectedRange()) delegate=\(delegate)")
+        }
+        for indicator in window?.contentView?.all(NSTextInsertionIndicator.self) ?? [] {
+            parts.append(
+                "caret(mode=\(indicator.displayMode.rawValue) hidden=\(indicator.isHiddenOrHasHiddenAncestor) "
+                    + "alpha=\(indicator.alphaValue) frame=\(indicator.frame))")
+        }
+        focus.append(parts.joined(separator: " "))
+        try? Data((focus.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "focus.txt"))
     }
 
     /// Draws the caret of the field that has focus, and says whether one has. `bin/renders` stops the caret's blink,
@@ -457,5 +479,10 @@ extension NSView {
     /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
+    }
+
+    /// This view and every one inside it, of the given class.
+    fileprivate func all<V: NSView>(_ kind: V.Type) -> [V] {
+        ((self as? V).map { [$0] } ?? []) + subviews.flatMap { $0.all(kind) }
     }
 }
