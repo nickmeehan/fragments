@@ -27,6 +27,8 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 - `fixtures/` — the fragments and actions `bin/renders` draws: a note, a titled Rex launch, a Cowork hand-off, a long
   one; an action with a setting of each kind, and one that doesn't compile; a dictation tool; `releases.json`, GitHub's list of releases
   for the update view.
+- `renders/` — what `bin/renders` says about its pictures, in Ruby (standard library only): each screen's answer
+  against the base, which picture draws each branch of view code, the report.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/*.swift` are the
@@ -40,15 +42,16 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 
 ## Commands
 
-- `bin/ci` — format, lint, core tests, app build; `bin/ci --ui` — the app build and UI tests alone (CI only, see
-  below)
+- `bin/ci` — format, lint, core tests, renders tests, app build; `bin/ci --ui` — the app build and UI tests alone (CI
+  only, see below)
 - `bin/run [--capture|--list]` — build and relaunch the app
 - `swift test --package-path FragmentsCore` — fast loop for Core
 - `open 'fragments://new?text=hi'` / `open fragments://list` — drive a running app from a shell
-- `bin/renders [--against REF]` — every panel screen drawn by the app itself from `fixtures/` (capture, ⌘K, the list,
-  its title field and a filtered list, ⌘, Actions and each action's view, detail, the update view) into `tmp/renders/head/`; with `--against`, REF's
-  into `base/` and the screens that differ in `summary.md`. Unchanged screens come out identical. Uses the app's
-  `--snapshot DIR` mode. CI only, see below.
+- `bin/renders [--against REF]` — every screen drawn by the app itself from `fixtures/` (the panel's modes and their
+  variants, the menu bar item's menu, the Settings window) into `tmp/renders/head/`, and `variants.md`: which picture
+  draws each branch of view code. With `--against`, REF's into `base/` and every screen's answer (no change, changed,
+  net new, removed) in `summary.md` and `report/`. Unchanged screens come out identical. Fails when a branch of view
+  code ran for no picture. Uses the app's `--snapshot DIR` mode. CI only, see below.
 - `bin/check-rex` — the real Rex and Claude Code, driven like ⌘⇧↩, ↩ and ⌘D with a harmless prompt (Nick's Mac only)
 
 ## Verifying a change
@@ -61,9 +64,12 @@ Check each layer your change can break, cheapest first, and say in the PR what y
   - `bin/ci --ui`, the `ui` job: the real app with real key presses (capture, list, hotkey, ⌘K, ⌘,, launch → attach, Rex against
     a stand-in). Any change to `Fragments/`, a view or an action. When it fails: `gh run view <run id> --log-failed`,
     and `gh run download <run id> -n ui-test-results` for the result bundle.
-  - `bin/renders --against <base>`, the `renders` job: its PR comment names the screens that changed. Run
-    `gh run download <run id> -n renders -D tmp/renders` and open every changed PNG. A change someone can see goes in
-    front of Nick as these renders, never as a mock-up; a screen that changed and shouldn't have is a regression.
+  - `bin/renders --against <base>`, the `renders` job: its PR comment names every screen under its answer, and the
+    `report` job puts their pictures on the PR as its `renders` artifact. Run
+    `gh run download <run id> -n renders -D tmp/renders` and open every changed, new and removed PNG. A change someone
+    can see goes in front of Nick as these renders, never as a mock-up; a screen that changed and shouldn't have is a
+    regression. The job fails when a view has a branch no picture draws: the log names the line, and the fix is a
+    step and a picture in the tour (`Fragments/Snapshot.swift`), never a narrower check.
 - Rex, Claude Code, Cowork and Wispr Flow exist only on Nick's Mac. A change to how Rex is driven: `bin/check-rex`
   there, or ask Nick to run it.
 

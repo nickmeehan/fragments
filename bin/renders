@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Renders every panel screen with the app's own SwiftUI from the fragments and actions in fixtures/: capture, ⌘K, the
-# list, ⌘, Actions with each action's view, detail. The real screens, for Nick, an agent or CI to look at.
-#   bin/renders                 tmp/renders/head/*.png
-#   bin/renders --against REF   also tmp/renders/base/*.png from REF (a worktree, built there), and
-#                               tmp/renders/summary.md naming each screen that changed, appeared or went
+# Draws every screen the app has with the app's own SwiftUI, from the fragments and actions in fixtures/: the panel's
+# modes and their variants, the menu bar item's menu, the Settings window. The real screens, for Nick, an agent or CI
+# to look at, and a check that the pictures leave no branch of view code undrawn.
+#   bin/renders                 tmp/renders/head/*.png, renders.json, summary.md and variants.md (the variant map)
+#   bin/renders --against REF   also tmp/renders/base/*.png from REF (a worktree, built there), every screen's answer
+#                               (no change, changed, net new, removed) and tmp/renders/report/, the report with its
+#                               pictures
 # Same machine, same fixtures: a screen nobody changed comes out identical (to a grey level), so a difference is the
-# change.
+# change. Fails, after writing all of the above, when the tour stopped early or a branch of view code ran for no
+# picture.
 # Needs a logged-in desktop; keeps the display awake itself (asleep, every image is blank).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,11 +18,22 @@ against=""
 if [ "${1:-}" = "--against" ]; then against=${2:?usage: bin/renders [--against REF]}; fi
 caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
 
-# Builds the tree in $1 and renders it into $2.
+# Builds the tree in $1 and renders it into $2. With a folder in $3 the build counts every region of code that runs
+# (llvm's coverage), and the tour leaves there the counters as they stood at each picture.
 render() {
-  local tree=$1 into=$2 fixtures=$out/fixtures
+  local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures settings=() profile=()
+  if [ -n "$coverage" ]; then
+    # Without the debug dylib the app's code is in the app's own binary: one image, one set of counters.
+    settings=(OTHER_SWIFT_FLAGS='$(inherited) -profile-generate -profile-coverage-mapping'
+      OTHER_LDFLAGS='$(inherited) -fprofile-instr-generate' ENABLE_DEBUG_DYLIB=NO)
+    rm -rf "$coverage"
+    mkdir -p "$coverage"
+    # %c keeps the file in step with the counters while the app runs, so the tour can copy it at any picture.
+    profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw%c")
+  fi
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
-    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build)
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
+    ${settings[@]+"${settings[@]}"})
   # One fixed path for both renders, so what a broken action's compiler prints matches too.
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
@@ -29,51 +43,40 @@ render() {
   # keep every screen identical from one render to the next.
   open -n -W --env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 \
     --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
-    "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
+    ${profile[@]+"${profile[@]}"} "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
     --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1
-  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; exit 1; fi
+  if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; failed=1; fi
 }
 
-# The same screen: identical bytes, or no pixel more than 2 of 255 apart in any channel. An overlay scroll bar fades on
-# its own clock and can land one grey level apart between two renders of the same code; a real change moves far more.
-same() {
-  cmp -s "$1" "$2" && return 0
-  sips -s format bmp "$1" --out "$out/a.bmp" > /dev/null && sips -s format bmp "$2" --out "$out/b.bmp" > /dev/null &&
-    python3 -I -c '
-import sys
-a, b = (open(p, "rb").read() for p in sys.argv[1:])
-sys.exit(len(a) != len(b) or any(abs(x - y) > 2 for x, y in zip(a, b)))' "$out/a.bmp" "$out/b.bmp"
-}
-
-summarize() {
-  local changed="" added="" removed="" name
-  for png in "$out"/head/*.png; do
-    name=$(basename "$png" .png)
-    if [ ! -e "$out/base/$name.png" ]; then added+=" \`$name\`"
-    elif ! same "$png" "$out/base/$name.png"; then changed+=" \`$name\`"; fi
+# Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
+export_coverage() {
+  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments raw
+  for raw in "$1"/[0-9]*.profraw; do
+    [ -e "$raw" ] || continue  # a tour that stopped before its first picture left none
+    xcrun llvm-profdata merge "$raw" -o "$1/tour.profdata"
+    xcrun llvm-cov export -instr-profile "$1/tour.profdata" "$binary" | xcrun swift-demangle > "${raw%.profraw}.json"
   done
-  for png in "$out"/base/*.png; do
-    name=$(basename "$png" .png)
-    [ -e "$out/head/$name.png" ] || removed+=" \`$name\`"
-  done
-  echo "**Renders against \`$against\`**"
-  echo
-  if [ -z "$changed$added$removed" ]; then echo "No screen changed."; return; fi
-  [ -z "$changed" ] || echo "- Changed:$changed"
-  [ -z "$added" ] || echo "- New:$added"
-  [ -z "$removed" ] || echo "- Gone:$removed"
-  echo
-  echo "Each is a PNG under the same name in \`head/\` and \`base/\`. Look at every one: a change nobody meant is a regression."
 }
 
-render "$root" "$out/head"
+# Says where the run has got to.
+stage() { echo "▸ $1"; }
+
+failed=0
+rm -rf "$out/base" "$out/report"  # a run with nothing to compare leaves neither behind
+stage "Build this branch and tour it: a picture of every screen, and what had run by each"
+render "$root" "$out/head" "$out/coverage"
+stage "Read each picture's counters"
+export_coverage "$out/coverage"
 if [ -n "$against" ]; then
+  stage "Build the base and tour it from the same fixtures"
   tree=$out/base-tree
   git worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
   git worktree add --detach --quiet "$tree" "$against"
   render "$tree" "$out/base"
   git worktree remove --force "$tree"
-  summarize | tee "$out/summary.md"
 fi
-ls "$out/head"
+stage "Give every screen its answer, match every branch of view code to a picture, write the report"
+ruby "$root/renders/report.rb" "$out" ${against:+--against "$against"} || failed=1
+stage "Pass only if the tour finished and every branch has a picture"
+exit $failed
