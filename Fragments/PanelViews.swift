@@ -422,24 +422,30 @@ struct ActionSettingsView: View {
             }
             .foregroundStyle(.secondary)
         case .text, .folder:
-            Group {
-                if editing {
-                    TextField(spec.placeholder ?? "", text: $model.settingDraft)
-                        .textFieldStyle(.plain)
-                        .focused($focused)
-                        .modifier(TakesFocus(focused: $focused))
-                } else {
-                    Text(stored ?? spec.placeholder ?? spec.defaultValue ?? "")
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            // The field is laid over the text it replaces, from the top, so the row keeps the size that text gave it.
+            // In the text's place, a field that took the keyboard from a bigger one (the list's filter) was now and
+            // then given that one's height, and the row stood four points taller until a key was typed.
+            let shown = stored ?? spec.placeholder ?? spec.defaultValue ?? ""
+            Text(shown.isEmpty ? " " : shown)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .opacity(editing ? 0 : 1)
+                .accessibilityHidden(editing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .topLeading) {
+                    if editing {
+                        TextField(spec.placeholder ?? "", text: $model.settingDraft)
+                            .textFieldStyle(.plain)
+                            .focused($focused)
+                            .modifier(TakesFocus(focused: $focused))
+                    }
                 }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .frame(width: 220, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(width: 220, alignment: .leading)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
         }
     }
 }
