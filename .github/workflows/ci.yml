@@ -114,6 +114,13 @@ jobs:
         with:
           name: bench-input
           path: tmp/bench-input
+      # The runner has Ruby and Rust on its path, and Go only in its tool cache: this puts it on the path. Its time
+      # is Go's to pay, and shows as this step's on the job.
+      - if: ${{ matrix.tool == 'go' }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.x
+          cache: false
       - name: Build ${{ matrix.tool }} from cold, run it five times, check what it wrote
         run: ruby renders/bench/run.rb ${{ matrix.tool }} tmp/bench-input tmp/bench ${{ matrix.round }}
       - if: ${{ !cancelled() }}
