@@ -32,20 +32,28 @@ jobs:
           name: ui-test-results
           path: build/DerivedData/Logs/Test
   renders:
-    # bin/renders images every panel screen and compares it with the PR's base, beside the UI tests rather than after
-    # them. The renders are an artifact and a PR comment names the screens that changed, so an agent without a Mac sees
-    # the real screens too: gh run download <run id> -n renders.
+    # bin/renders draws every screen from fixtures/, fails when a branch of view code ran for no picture, and on a PR
+    # holds each picture against the base's: no change, changed, net new or removed. Beside the UI tests rather than
+    # after them. The pictures, the answers and the variant map are an artifact, so an agent without a Mac sees the
+    # real screens too: gh run download <run id> -n renders. renders/README.md has the whole flow, with a diagram
+    # drawn from the named steps here.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # bin/renders --against builds the base in a worktree
       - run: brew install xcodegen
-      - run: bin/renders ${{ github.event_name == 'pull_request' && format('--against origin/{0}', github.base_ref) || '' }}
-      - id: upload
+      - name: Draw every screen and check the pictures
+        run: bin/renders ${{ github.event_name == 'pull_request' && format('--against origin/{0}', github.base_ref) || '' }}
+      # A tour that left a branch undrawn fails the step above and still reports below: what it did draw matters
+      # more, not less, when something is missing.
+      - name: Keep the pictures, the answers and the variant map
+        id: upload
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -53,57 +61,52 @@ jobs:
           path: |
             tmp/renders/head
             tmp/renders/base
+            tmp/renders/report
+            tmp/renders/renders.json
             tmp/renders/summary.md
+            tmp/renders/variants.md
             tmp/renders/coverage/*.json
-      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      - name: Show the variant map on the run's page
+        if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
+        run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Name every screen under its answer in a PR comment
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && hashFiles('tmp/renders/summary.md') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ steps.upload.outputs.artifact-url }}
         run: |
-          { cat tmp/renders/summary.md; echo; echo "[Renders]($ARTIFACT) · \`gh run download $GITHUB_RUN_ID -n renders\`"; } > tmp/comment.md
+          {
+            cat tmp/renders/summary.md
+            echo
+            echo "Every picture is in this PR's \`renders\` artifact. The files: [renders]($ARTIFACT) · \`gh run download $GITHUB_RUN_ID -n renders\`"
+          } > tmp/comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file tmp/comment.md --edit-last --create-if-none
-      # Trial: can a job that only reads the repository publish a pull request artifact?
-      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/artifacts/trial-read" \
-            -H 'X-GitHub-Api-Version: 2026-03-10' -f body='Trial from the renders job.' -f commit_oid='${{ github.event.pull_request.head.sha }}'
   report:
-    # Trial: publish a pull request artifact with pictures from a job that runs none of the PR's code.
+    # The report goes on the PR as a pull request artifact: every screen's picture under its answer, tied to the
+    # commit. A job of its own because attaching pictures needs to write to the repository, and this one runs none of
+    # the PR's code: it only sends what the renders job made. A PR from a fork gets no token that can write, so there
+    # the comment's lists and the workflow artifact are the report.
     needs: renders
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.renders.outputs.artifact != ''
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.pull_request.html_url }}
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Fetch the report and its pictures
+        uses: actions/download-artifact@v4
         with:
           name: renders
           path: renders
-      - continue-on-error: true
+      - name: Publish the report on the PR as a pull request artifact
+        working-directory: renders/report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
         run: |
-          gh extension install github/gh-pr-artifact
-          gh extension list
-          gh pr-artifact publish --help
-      - continue-on-error: true
-        run: |
-          printf '# Trial\n\nFrom the report job.\n\n![capture](./head/capture.png)\n' > renders/trial.md
-          gh pr-artifact publish "$PR" --name trial-pictures --body-file renders/trial.md \
-            --attach renders/head/capture.png --attach 'renders/head/list.png#The list'
-      - continue-on-error: true
-        run: |
-          { printf '<!doctype html><title>Trial</title><h1>Trial</h1><p>An inline picture:</p><img alt="capture" src="data:image/png;base64,'; base64 -w0 renders/head/capture.png; printf '">'; } > trial.html
-          jq -n --rawfile body trial.html --arg oid '${{ github.event.pull_request.head.sha }}' \
-            '{type: "embedded_html", body: $body, commit_oid: $oid}' > trial.json
-          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/artifacts/trial-html" \
-            -H 'X-GitHub-Api-Version: 2026-03-10' --input trial.json --jq '{number, name, type, commit_oid}'
-      - if: ${{ !cancelled() }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/artifacts" \
-            -H 'X-GitHub-Api-Version: 2026-03-10' --jq '.[] | {number, name, type, commit_oid, body: .body[0:400]}'
+          gh extension install github/gh-pr-artifact --pin v0.5.1
+          pictures=()
+          for picture in *.png; do pictures+=(--attach "$picture"); done
+          gh pr-artifact publish "$PR" --name renders --body-file report.md "${pictures[@]}"
