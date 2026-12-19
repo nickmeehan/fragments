@@ -11,7 +11,7 @@ things about the pictures:
 The first is what makes the second worth reading. "No screen changed" means little while a screen, or a state of
 one, has no picture to compare.
 
-It runs in CI on every PR, never locally unless you mean it: the app takes over the screen while it draws.
+It runs in CI, on every PR and on `main`, not on your Mac: the app takes over the screen while it draws.
 
 ## The flow
 
@@ -118,6 +118,11 @@ Where they go:
 - `tmp/renders/report/`: `report.md` and the pictures it shows. CI's `report` job publishes it on the PR as a pull
   request artifact named `renders`, tied to the commit it drew.
 - The `renders` workflow artifact holds all of it with `head/` and `base/`: `gh run download <run id> -n renders`.
+
+One false alarm is known: the caret. A field that takes focus from another sometimes draws without its caret, so a
+screen with a field in it (`kickoffs`, `list-filter`, `detail`) can come out "changed" on a PR that never touched it.
+The report says where two pictures differ; a difference of some 60 pixels in a box 3 wide and 20 tall, at the end
+of a field's text, is the caret and nothing else.
 
 A run with a gap still writes and publishes all of this, then fails. The report then opens by saying that "no change"
 is incomplete, and names the lines no picture drew.
