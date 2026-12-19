@@ -398,55 +398,79 @@ private final class Tour {
         try image(CGWindowID(window ?? panel.windowNumber), as: name)
     }
 
-    /// For now, while the settings field that sometimes comes out taller is looked into. Only the first time a launch
-    /// goes into a setting's field has done it, so this watches that one: how the field stands as it settles (every
-    /// 5 ms in every other launch, in case watching changes it), then whether it stays that way, then twenty more
-    /// goes from a settings view made afresh. In field-probe.txt beside the pictures, with a picture of each of the
-    /// twenty in field-probe/.
+    /// For now, while the settings field that sometimes comes out taller is looked into. It was as tall as the list's
+    /// filter, the field that had the keyboard before it, so after the picture this goes from that filter into the
+    /// setting's field forty times: how the field stands as it settles (every 5 ms in half the rounds, in case
+    /// watching changes it), and every other round with the field laid over its text (`FieldProbe.overlaid`), to see
+    /// whether that keeps the row as it was. In field-probe.txt beside the pictures, with a picture of each round in
+    /// field-probe/.
     private func pictureOfFirstEdit(_ name: String) async throws {
-        let start = ContinuousClock.now
-        let dense = ProcessInfo.processInfo.processIdentifier.isMultiple(of: 2)
-        noteField("launch \(dense ? "dense" : "light")")
-        let watch = Task {
-            var seen = ""
-            while dense, !Task.isCancelled {
-                let now = fieldState()
-                if now != seen {
-                    seen = now
-                    noteField("  +\(Int((ContinuousClock.now - start) / .milliseconds(1))) \(now)")
-                }
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-        }
         try await picture(name)
-        watch.cancel()
-        noteField("first drawn \(fieldState()) \(fieldDetail())")
-        try await Task.sleep(for: .milliseconds(1500))
-        noteField("first later \(fieldState()) \(fieldDetail())")
-        model.settingDraft = "x"
-        try await Task.sleep(for: .milliseconds(300))
-        noteField("first typed \(fieldState()) \(fieldDetail())")
-        model.settingDraft = ""
-        try await Task.sleep(for: .milliseconds(300))
-        noteField("first emptied \(fieldState()) \(fieldDetail())")
-
+        noteField("first \(fieldState()) \(fieldDetail())")
         let specs = model.action(remind)?.manifest?.settings ?? []
-        guard let row = specs.firstIndex(where: { $0.key == "note" }) else { throw Problem("no note setting") }
-        for round in 0..<20 {
-            _ = model.handle(.escape)  // out of the field
-            _ = model.handle(.escape)  // back to Actions
-            try await Task.sleep(for: .milliseconds(200))
-            _ = model.handle(.enter([]))  // Remind's settings, made afresh
-            for _ in specs where model.settingSelection != row {
-                _ = model.handle(model.settingSelection > row ? .up : .down)
+        guard let note = specs.firstIndex(where: { $0.key == "note" }),
+            let row = model.actions.firstIndex(where: { $0.id == remind && !$0.isDictation })
+        else { throw Problem("no note setting on \(remind)") }
+        for round in 0..<40 {
+            FieldProbe.overlaid = !round.isMultiple(of: 2)
+            let dense = round % 4 < 2
+            panel.showList()
+            try await Task.sleep(for: .milliseconds(300))
+            let window = NSApp.window(withWindowNumber: panel.windowNumber)
+            let before = (window?.firstResponder as? NSTextView)?.font?.pointSize ?? 0
+            _ = model.handle(.command(AppModel.actionsChord))
+            try await Task.sleep(for: .milliseconds(150))
+            for _ in model.actions where model.actionSelection != row {
+                _ = model.handle(model.actionSelection > row ? .up : .down)
             }
-            try await Task.sleep(for: .milliseconds(200))
             _ = model.handle(.enter([]))
-            try await Task.sleep(for: .milliseconds(700))
-            noteField("again \(round) editing=\(model.isEditingSetting) \(fieldState())")
-            try probePicture(String(format: "%02d", round))
+            for _ in specs where model.settingSelection != note {
+                _ = model.handle(model.settingSelection > note ? .up : .down)
+            }
+            try await Task.sleep(for: .milliseconds(150))
+            let shared = (window?.fieldEditor(false, for: nil) as? NSTextView)?.font?.pointSize ?? 0
+            let start = ContinuousClock.now
+            _ = model.handle(.enter([]))
+            var seen = ""
+            var watched: [String] = []
+            for _ in 0..<140 {
+                try await Task.sleep(for: .milliseconds(5))
+                let now = fieldState()
+                if dense, now != seen {
+                    seen = now
+                    watched.append("+\(Int((ContinuousClock.now - start) / .milliseconds(1))) \(now)")
+                }
+            }
+            let layout = FieldProbe.overlaid ? "overlaid" : "as-is"
+            noteField(
+                "round \(round) \(layout) \(dense ? "dense" : "light") filterFont=\(before) sharedFont=\(shared) "
+                    + "editing=\(model.isEditingSetting) \(fieldState()) \(fieldDetail())")
+            for line in watched { noteField("  " + line) }
+            try probePicture(String(format: "%02d-", round) + layout)
+            if probedField?.frame.height != 16 {
+                try await Task.sleep(for: .milliseconds(1500))
+                noteField("  later \(fieldState()) \(fieldDetail())")
+                model.settingDraft = "x"
+                try await Task.sleep(for: .milliseconds(300))
+                noteField("  typed \(fieldState()) \(fieldDetail())")
+                try probePicture(String(format: "%02d-", round) + layout + "-typed")
+                model.settingDraft = ""
+                try await Task.sleep(for: .milliseconds(300))
+                noteField("  emptied \(fieldState()) \(fieldDetail())")
+            }
         }
-        // As the tour was: typing into Note, with what the probe drew counted for no picture.
+        // As the tour was: typing into Note, the field as it is on main, what the probe drew counted for no picture.
+        FieldProbe.overlaid = false
+        panel.showList()
+        _ = model.handle(.command(AppModel.actionsChord))
+        for _ in model.actions where model.actionSelection != row {
+            _ = model.handle(model.actionSelection > row ? .up : .down)
+        }
+        _ = model.handle(.enter([]))
+        for _ in specs where model.settingSelection != note {
+            _ = model.handle(model.settingSelection > note ? .up : .down)
+        }
+        _ = model.handle(.enter([]))
         undrawn = true
     }
 
@@ -467,6 +491,7 @@ private final class Tour {
         }
         return "\(mark) frame=\(field.frame.height) bordered=\(field.isBordered) bezeled=\(field.isBezeled) "
             + "editing=\(field.currentEditor() != nil) font=\(field.font?.pointSize ?? 0) "
+            + "editorFont=\((field.currentEditor() as? NSTextView)?.font?.pointSize ?? 0) "
             + "above=\(above.joined(separator: ","))"
     }
 
