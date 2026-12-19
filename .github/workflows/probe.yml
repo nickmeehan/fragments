@@ -9,29 +9,35 @@ env:
     xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 build-for-testing
 jobs:
+  wait:
+    # Until the ci run beside this one has had its Macs: the account gets five at once.
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 220
+
   fill:
-    # A clean build, and what it left behind that was made from the SDK alone.
+    # A clean build, and what it left behind that was made from the SDK alone: the modules the build compiled, and
+    # the ones the compiler made to read Package.swift.
+    needs: wait
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: bin/setup
       - run: |
-          mkdir -p tmp && touch tmp/before
+          mkdir -p tmp
           SECONDS=0; $XCB > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }; echo "clean build: $SECONDS s"
-          du -sh build/DerivedData/ModuleCache.noindex build/DerivedData/SDKStatCaches.noindex \
-            ~/Library/Caches/org.swift.swiftpm ~/Library/org.swift.swiftpm ~/Library/Developer/Xcode/DerivedData \
-            2>/dev/null || true
-          echo "folders outside the checkout with files newer than the build's start:"
-          sudo find ~/Library /private/var/folders -type f -newer tmp/before 2>/dev/null \
-            | sed -E 's|/[^/]*$||' | sort | uniq -c | sort -rn | head -40
+          getconf DARWIN_USER_CACHE_DIR
+          du -sh build/DerivedData/ModuleCache.noindex "$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
+          echo "the build's module folders:"; ls build/DerivedData/ModuleCache.noindex
       - uses: actions/cache/save@v4
         with:
           path: |
             build/DerivedData/ModuleCache.noindex
-            build/DerivedData/SDKStatCaches.noindex
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-          key: probe-sdk-${{ github.run_id }}-${{ github.run_attempt }}
+            /private/var/folders/*/*/C/clang/ModuleCache
+          key: probe-modules-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: |
+          SECONDS=0; bin/renders build > tmp/2.log 2>&1 || { tail -60 tmp/2.log; exit 1; }; echo "counted build after it: $SECONDS s"
+          echo "the module folders now:"; ls build/DerivedData/ModuleCache.noindex
 
   with:
     # A fresh Mac given those folders, every line of its build with the time the runner printed it.
@@ -39,19 +45,18 @@ jobs:
     runs-on: macos-latest
     strategy:
       matrix:
-        mac: [1, 2]
+        mac: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with:
           path: |
             build/DerivedData/ModuleCache.noindex
-            build/DerivedData/SDKStatCaches.noindex
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-          key: probe-sdk-${{ github.run_id }}-${{ github.run_attempt }}
+            /private/var/folders/*/*/C/clang/ModuleCache
+          key: probe-modules-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bin/setup
       - run: |
+          getconf DARWIN_USER_CACHE_DIR
           SECONDS=0; $XCB -showBuildTimingSummary; echo "with the SDK's modules: $SECONDS s"
 
   without:
@@ -60,7 +65,7 @@ jobs:
     runs-on: macos-latest
     strategy:
       matrix:
-        mac: [1, 2]
+        mac: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - run: bin/setup
