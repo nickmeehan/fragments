@@ -1,0 +1,9 @@
+[package]
+name = "report"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+png = "0.17"
+serde_json = "1"
