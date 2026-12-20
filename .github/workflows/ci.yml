@@ -86,11 +86,6 @@ jobs:
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
       - uses: ./.github/actions/xcodegen
       - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
-      - name: Probe where the package's manifest is kept
-        run: |
-          ls -la ~/Library/Caches/org.swift.swiftpm ~/Library/Caches/org.swift.swiftpm/* 2>&1 | head -30
-          find build/DerivedData ~/Library/Developer ~/Library/Caches -maxdepth 5 -iname '*manifest*' 2>/dev/null | head -20
-          find ~/Library/Caches -maxdepth 2 -newer build/DerivedData/Build 2>/dev/null | head -30
       - uses: ./.github/actions/hand-down
         with:
           name: app
