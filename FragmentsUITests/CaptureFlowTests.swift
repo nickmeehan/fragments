@@ -59,7 +59,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("hello from the ui test")
         snapshot(app, "capture")
-        XCUIElement.perform(withKeyModifiers: .command) { editor.typeKey(.return, modifierFlags: .command) }
+        editor.send(.return, modifierFlags: .command)
 
         let files = waitForMarkdown()
         XCTAssertEqual(files.count, 1, "expected one fragment in \(folder.path)")
@@ -195,9 +195,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Rex"].appears(within: 90), "Rex should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(editor.appears(within: 3))
-        XCUIElement.perform(withKeyModifiers: [.command, .shift]) {
-            editor.typeKey(.return, modifierFlags: [.command, .shift])
-        }
+        editor.send(.return, modifierFlags: [.command, .shift])
 
         let file = try XCTUnwrap(waitForMarkdown().first)
         XCTAssertTrue(waitForFile(file, containing: "folder: \(folder.path)"), "the session should be kept")
@@ -352,7 +350,7 @@ final class CaptureFlowTests: XCTestCase {
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 3))
         editor.typeText("echoed")
-        editor.typeKey("e", modifierFlags: [.command, .shift])
+        editor.send("e", modifierFlags: [.command, .shift])
         XCTAssertTrue(waitForFile("echo.txt", containing: "pre-echoed"))
     }
 
@@ -388,7 +386,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Ticket"].appears(within: 90), "Ticket should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(editor.appears(within: 3))
-        editor.typeKey("t", modifierFlags: .command)
+        editor.send("t", modifierFlags: .command)
 
         let fragment = try XCTUnwrap(waitForMarkdown().first)
         XCTAssertTrue(waitForFile(fragment, containing: "session: T-1"), "the session should be saved in the fragment")
@@ -428,5 +426,16 @@ extension XCUIElement {
     /// Whether the element is off screen within `timeout`, looking at once for the same reason.
     fileprivate func isGone(within timeout: TimeInterval) -> Bool {
         !exists || waitForNonExistence(timeout: timeout)
+    }
+
+    /// Types a chord that sends the fragment, which hides the panel. `typeKey` alone comes back five seconds a
+    /// modifier after the panel hides. With the modifiers held around it, it comes back at once.
+    fileprivate func send(_ key: XCUIKeyboardKey, modifierFlags flags: XCUIElement.KeyModifierFlags) {
+        XCUIElement.perform(withKeyModifiers: flags) { typeKey(key, modifierFlags: flags) }
+    }
+
+    /// The same for a chord on a letter.
+    fileprivate func send(_ key: String, modifierFlags flags: XCUIElement.KeyModifierFlags) {
+        XCUIElement.perform(withKeyModifiers: flags) { typeKey(key, modifierFlags: flags) }
     }
 }
