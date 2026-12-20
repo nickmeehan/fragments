@@ -306,7 +306,7 @@ jobs:
             if [ "$SAME_REPO" = true ]; then
               # By its name, from the PR's list: GitHub answers a lookup by name with not found.
               number=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts?per_page=100" \
-                --jq '.[] | select(.name == "renders") | .number' 2> /dev/null) || number=
+                --jq '.[] | select(.name == "renders") | .number') || number=
               echo "**Pictures:** [this PR's \`renders\` artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR/artifacts${number:+/$number})"
               echo
             fi
