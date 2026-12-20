@@ -108,7 +108,6 @@ final class CaptureFlowTests: XCTestCase {
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 3))
         XCTAssertEqual(editor.value as? String, "first thought")
-        XCTFail("on purpose, for now: to see what a failed Mac hands over")
     }
 
     func testCommandTTitlesTheRowUnderTheCursor() throws {
@@ -405,7 +404,6 @@ final class CaptureFlowTests: XCTestCase {
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         app.typeKey(" ", modifierFlags: .option)
         XCTAssertTrue(app.textViews["draft"].appears(within: 5))
-        XCTFail("on purpose, for now: to see what a failed Mac hands over")
     }
 
     /// Its default chord, so a macOS shortcut taking ⌃⌥Space on a fresh Mac shows up here.
