@@ -24,7 +24,9 @@ out=$root/tmp/renders
 usage="usage: bin/renders [--against REF | build | tour | base REF | report [--against REF]]"
 caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
 
-# Builds the tree in $1. With "counted" in $2 the build counts every region of code that runs (llvm's coverage).
+# Builds the tree in $1. With "counted" in $2 the build counts every region of code that runs (llvm's coverage). No
+# index: nothing reads one, and CI keeps the build folder from one run to the next. No cache of the SDK's file system:
+# a fresh Mac makes it anew for every build.
 build() {
   local tree=$1 settings=()
   if [ "${2:-}" = counted ]; then
@@ -34,7 +36,7 @@ build() {
   fi
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
-    ${settings[@]+"${settings[@]}"})
+    COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO ${settings[@]+"${settings[@]}"})
 }
 
 # Tours the app built in the tree in $1 and leaves its pictures in $2. With a folder in $3, an app built to count
@@ -66,12 +68,23 @@ tour() {
 }
 
 # Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
+# Read while the tour goes on, each copy once the one after it is there: until then a checkpoint's copy may still be
+# replaced by the next. Once the file in $2 says the tour has ended, the last copy too.
 export_coverage() {
-  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments raw
-  for raw in "$1"/[0-9]*.profraw; do
-    [ -e "$raw" ] || continue  # a tour that stopped before its first picture left none
-    xcrun llvm-profdata merge "$raw" -o "$1/tour.profdata"
-    xcrun llvm-cov export -instr-profile "$1/tour.profdata" "$binary" | xcrun swift-demangle > "${raw%.profraw}.json"
+  local folder=$1 ended=$2 number=0 copy
+  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments
+  while :; do
+    copy=$(compgen -G "$folder/$(printf %03d "$number")-*.profraw" || true)
+    if [ -n "$copy" ] && { compgen -G "$folder/$(printf %03d $((number + 1)))-*.profraw" > /dev/null || [ -e "$ended" ]; }
+    then
+      xcrun llvm-profdata merge "$copy" -o "$folder/tour.profdata"
+      xcrun llvm-cov export -instr-profile "$folder/tour.profdata" "$binary" | xcrun swift-demangle > "${copy%.profraw}.json"
+      number=$((number + 1))
+    elif [ -e "$ended" ]; then
+      return 0  # a tour that stopped before its first picture left none
+    else
+      sleep 0.2
+    fi
   done
 }
 
@@ -84,10 +97,17 @@ build_head() {
 }
 
 tour_head() {
-  stage "Tour this branch: a picture of every screen, and what had run by each"
-  tour "$root" "$out/head" "$out/coverage"
-  stage "Read each picture's counters"
-  export_coverage "$out/coverage"
+  local ended=$out/toured reading status=0
+  stage "Tour this branch: a picture of every screen, and what had run by each, read as it goes"
+  rm -rf "$out/coverage" "$ended"
+  export_coverage "$out/coverage" "$ended" &
+  reading=$!
+  tour "$root" "$out/head" "$out/coverage" || status=$?
+  touch "$ended"
+  stage "Read the last picture's counters"
+  wait "$reading"
+  rm -f "$ended"
+  return "$status"
 }
 
 # $1 is the ref the base is: built in a worktree, toured from this branch's fixtures.

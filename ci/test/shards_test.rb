@@ -91,6 +91,18 @@ class ShardsTest < Minitest::Test
       Shards.problems(%w[T/A/a T/A/b T/A/c], account))
   end
 
+  def test_a_macs_first_test_keeps_its_time_from_before_when_that_was_less
+    before = "T/A/a 2.0\nT/A/b 9.0\nT/A/c 3.0\n"
+    accounts = ["T/A/a 8.5\nT/A/d 4.0\n", "T/A/b 12.0\nT/A/c 7.0\n", "T/A/new 6.0\n"]
+    assert_equal(
+      ["T/A/a 2.0", "T/A/d 4.0", "T/A/b 9.0", "T/A/c 7.0", "T/A/new 6.0"],
+      Shards.weights(before, accounts))
+  end
+
+  def test_without_times_from_before_every_test_keeps_this_runs
+    assert_equal(["T/A/a 8.5", "T/A/b 1.5"], Shards.weights("", ["T/A/a 8.5\nT/A/b 1.5\n"]))
+  end
+
   def test_reads_how_long_each_test_took
     output = <<~LOG
       Test Case '-[FragmentsUITests.CaptureFlowTests testKeepWritesMarkdown]' started.

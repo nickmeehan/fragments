@@ -1,13 +1,13 @@
 # What one job makes, for the jobs that need that job: `needs: <the job>`, then .github/actions/pick-up with the same
-# name and path.
+# name. A job that runs without a checkout fetches the artifact and unpacks it itself, as the UI Macs do.
 name: Hand down
-description: Keep a folder or an app bundle for the jobs that need this one.
+description: Keep folders and files, an app bundle among them, for the jobs that need this one.
 inputs:
   name:
     description: What a job that picks it up asks for.
     required: true
   path:
-    description: The folder or bundle, from the checkout's root.
+    description: The folders and files, from the checkout's root, a space or a line between each. They land at the same paths.
     required: true
 runs:
   using: composite
@@ -16,8 +16,10 @@ runs:
     - shell: bash
       env:
         NAME: ${{ inputs.name }}
-        FROM: ${{ inputs.path }}
-      run: mkdir -p tmp && tar -cf "tmp/$NAME.tar" -C "$(dirname "$FROM")" "$(basename "$FROM")"
+        PATHS: ${{ inputs.path }}
+      run: |
+        read -r -d '' -a paths <<< "$PATHS" || true
+        mkdir -p tmp && tar -cf "tmp/$NAME.tar" "${paths[@]}"
     - uses: actions/upload-artifact@v4
       with:
         name: ${{ inputs.name }}

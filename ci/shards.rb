@@ -37,6 +37,20 @@ module CI
       end.to_h
     end
 
+    # How long each test takes, for the next run's split, from each Mac's account of this run (its "name seconds"
+    # lines, in the order it ran them) and the times the split before had. A Mac's first test also paid for that Mac's
+    # first launch of the app, seconds it would carry to whichever Mac it ran on next: it keeps the time it had before,
+    # when that was less.
+    def weights(before, accounts)
+      known = times(before)
+      accounts.flat_map do |account|
+        times(account).each_with_index.map do |(name, seconds), index|
+          seconds = [seconds, known[name]].compact.min if index.zero?
+          "#{name} #{seconds}"
+        end
+      end
+    end
+
     # The "name seconds" lines for every test that finished in what xcodebuild printed.
     def finished(output)
       output.scan(FINISHED).map { |target, test_case, test, seconds| "#{target}/#{test_case}/#{test} #{seconds}" }
@@ -83,7 +97,7 @@ module CI
 end
 
 if $PROGRAM_NAME == __FILE__
-  usage = "usage: ruby ci/shards.rb split COUNT [TIMES] | times LOG... | check TIMES"
+  usage = "usage: ruby ci/shards.rb split COUNT [TIMES] | times LOG... | check TIMES | weights BEFORE ACCOUNT..."
   directory = File.expand_path("../FragmentsUITests", __dir__)
   case ARGV.shift
   when "split"
@@ -92,6 +106,10 @@ if $PROGRAM_NAME == __FILE__
     puts JSON.generate(CI::Shards.matrix(CI::Shards.tests(directory), count: count, times: times))
   when "times"
     puts ARGV.flat_map { |log| CI::Shards.finished(File.read(log, encoding: "UTF-8").scrub) }
+  when "weights"
+    before = ARGV.shift || abort(usage)
+    before = File.exist?(before) ? File.read(before, encoding: "UTF-8") : ""
+    puts CI::Shards.weights(before, ARGV.map { |account| File.read(account, encoding: "UTF-8") })
   when "check"
     tests = CI::Shards.tests(directory)
     problems = CI::Shards.problems(tests, File.read(ARGV[0] || abort(usage), encoding: "UTF-8"))

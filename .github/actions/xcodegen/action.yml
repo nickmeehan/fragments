@@ -1,0 +1,21 @@
+# bin/setup installs XcodeGen with Homebrew when it isn't there, and the runner's image doesn't have it: Homebrew took
+# five seconds of each job that builds the app. XcodeGen's release is a zip laid out like Homebrew's folders, unpacked
+# in a second. One release, checked against its checksum: a new one comes in when someone moves this, not on every PR
+# at once. If it can't be had, bin/setup still has Homebrew.
+name: XcodeGen
+description: Put XcodeGen's release on the PATH, for bin/setup to find.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: 2.49.1
+        SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+      run: |
+        zip=$RUNNER_TEMP/xcodegen.zip
+        if curl -fsSL --retry 2 "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip" -o "$zip" &&
+          echo "$SHA256  $zip" | shasum -a 256 -c --quiet && unzip -q -o "$zip" -d "$RUNNER_TEMP"; then
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+        else
+          echo "::warning::XcodeGen $VERSION couldn't be fetched; bin/setup installs it with Homebrew instead."
+        fi
