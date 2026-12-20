@@ -290,8 +290,9 @@ jobs:
       - name: Show the variant map on the run's page
         if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
         run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
-      # People see the pictures in the PR's renders artifact, which the report job publishes: its page once it has a
-      # number, the PR's Artifacts tab on a PR's first run. A PR from a fork gets none. Agents download the files.
+      # People see the pictures in the PR's renders artifact, which the report job publishes, from the PR's Artifacts
+      # tab: this job's token can't find the artifact's own page, GitHub lists it no artifacts. A PR from a fork gets
+      # none. Agents download the files.
       - name: Name every screen under its answer in a PR comment
         if: ${{ !cancelled() && github.event_name == 'pull_request' && hashFiles('tmp/renders/summary.md') != '' }}
         env:
@@ -304,11 +305,7 @@ jobs:
             cat tmp/renders/summary.md
             echo
             if [ "$SAME_REPO" = true ]; then
-              # By its name, from the PR's list: GitHub answers a lookup by name with not found.
-              artifacts=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts?per_page=100") || artifacts=
-              number=$(jq -r '.[]? | select(.name == "renders") | .number' <<< "$artifacts" 2> /dev/null) || number=
-              [ -n "$number" ] || echo "No renders artifact on the PR to link, so the Artifacts tab. GitHub's list: $artifacts" >&2
-              echo "**Pictures:** [this PR's \`renders\` artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR/artifacts${number:+/$number})"
+              echo "**Pictures:** [this PR's \`renders\` artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR/artifacts)"
               echo
             fi
             echo "**For agents:** \`gh run download $GITHUB_RUN_ID -n renders -D tmp/renders\` ([the same files as a zip]($ARTIFACT))"
