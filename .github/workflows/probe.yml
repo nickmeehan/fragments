@@ -1,0 +1,104 @@
+# Temporary: what a build on a fresh Mac gains from the build folder an earlier run left, with every file timed by its
+# contents (ci/mtimes.rb). Removed once the numbers are in.
+name: probe
+on:
+  pull_request:
+    paths: [.github/workflows/probe.yml]
+env:
+  XCB: >-
+    xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 build-for-testing
+    COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary
+jobs:
+  wait:
+    # Until the ci run beside this one has had its Macs: the account gets five at once.
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 200
+
+  fill:
+    # A clean build, kept under a name made from this run.
+    needs: wait
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        what: [ui, core]
+    steps:
+      - uses: actions/checkout@v4
+      - run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+      - if: ${{ matrix.what == 'ui' }}
+        run: bin/setup
+      - run: ruby ci/mtimes.rb
+      - name: Build clean
+        run: |
+          mkdir -p tmp
+          SECONDS=0
+          if [ "${{ matrix.what }}" = ui ]; then
+            $XCB > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
+            echo "clean ui build: $SECONDS s, $(grep -c '^SwiftCompile' tmp/build.log) Swift compiles"
+            sed -n '/Build Timing Summary/,$p' tmp/build.log | head -40
+            rm -rf build/DerivedData/Logs
+            du -sh build/DerivedData build/DerivedData/* build/DerivedData/Build/Intermediates.noindex/* 2>/dev/null
+          else
+            swift build --build-tests --package-path FragmentsCore > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
+            echo "clean core build: $SECONDS s, $(grep -c 'Compiling' tmp/build.log) compiling lines"
+            SECONDS=0
+            swift test --skip-build --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
+            echo "core tests, one at a time: $SECONDS s"; grep -E 'Executed|passed after' tmp/test.log | tail -3
+            SECONDS=0
+            swift test --skip-build --parallel --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
+            echo "core tests, in parallel: $SECONDS s"
+            du -sh FragmentsCore/.build FragmentsCore/.build/* 2>/dev/null
+          fi
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ matrix.what == 'ui' && 'build/DerivedData' || 'FragmentsCore/.build' }}
+          key: probe-${{ matrix.what }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  again:
+    # A fresh Mac given that build and the same sources, or one file changed as a PR would.
+    needs: fill
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: ui, change: none }
+          - { what: ui, change: app }
+          - { what: ui, change: core }
+          - { what: core, change: none }
+          - { what: core, change: core }
+    steps:
+      - uses: actions/checkout@v4
+      - run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ matrix.what == 'ui' && 'build/DerivedData' || 'FragmentsCore/.build' }}
+          key: probe-${{ matrix.what }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - if: ${{ matrix.what == 'ui' }}
+        run: bin/setup
+      - run: ruby ci/mtimes.rb
+      - name: Change one file
+        run: |
+          case "${{ matrix.change }}" in
+            app) printf '\nprivate let probed = true\n' >> Fragments/PanelViews.swift ;;
+            core) printf '\nprivate let probed = true\n' >> FragmentsCore/Sources/FragmentsCore/AppModel.swift ;;
+          esac
+      - name: Build again
+        run: |
+          mkdir -p tmp
+          SECONDS=0
+          if [ "${{ matrix.what }}" = ui ]; then
+            $XCB > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
+            echo "ui build, ${{ matrix.change }} changed: $SECONDS s, $(grep -c '^SwiftCompile' tmp/build.log) Swift compiles"
+            grep -E '^(SwiftCompile|Ld|CodeSign|SwiftDriver|ScanDependencies|CompileC|SwiftExplicit)' tmp/build.log | cut -c1-160 | head -40
+            sed -n '/Build Timing Summary/,$p' tmp/build.log | head -40
+          else
+            swift build --build-tests --package-path FragmentsCore > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
+            echo "core build, ${{ matrix.change }} changed: $SECONDS s"
+            grep -E 'Compiling|Linking|Build complete' tmp/build.log | head -40
+            SECONDS=0
+            swift test --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
+            echo "swift test as bin/ci runs it, after that: $SECONDS s"
+          fi
