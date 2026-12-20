@@ -45,8 +45,10 @@ jobs:
         with:
           name: core
           path: FragmentsCore/.build
-          sources: ${{ hashFiles('FragmentsCore/**') }}
-      - run: bin/ci mtimes core
+          sources: ${{ hashFiles('FragmentsCore/**', 'bin/ci') }}
+      # SwiftPM keeps what it read of a package's manifest under a name made from the whole environment, and GitHub
+      # changes its variables every step: in the few that stay put, the kept manifest is found.
+      - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci mtimes core
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
@@ -80,7 +82,7 @@ jobs:
             !build/DerivedData/Logs
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
       - uses: ./.github/actions/xcodegen
-      - run: bin/ci xcodegen mtimes ui-build
+      - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
       - uses: ./.github/actions/hand-down
         with:
           name: app
@@ -207,7 +209,7 @@ jobs:
       - uses: ./.github/actions/xcodegen
       # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
       - name: Build the app to count every region of code that runs
-        run: bin/ci xcodegen mtimes && bin/renders build
+        run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
