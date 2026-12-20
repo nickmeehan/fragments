@@ -16,7 +16,14 @@ step() {
   if "$@" > tmp/ci_step.log 2>&1; then
     echo "✅ $name"
   else
-    echo "❌ $name"; tail -60 tmp/ci_step.log; failed=1
+    echo "❌ $name"; tail -60 tmp/ci_step.log; annotate; failed=1
+  fi
+}
+# On GitHub, every error a failed step printed (a compiler's, a failed test's) is also marked on its line of the PR's
+# files, by xcbeautify, which GitHub's Macs come with.
+annotate() {
+  if [ -n "${GITHUB_ACTIONS:-}" ] && command -v xcbeautify > /dev/null; then
+    xcbeautify --quieter --renderer github-actions < tmp/ci_step.log || true
   fi
 }
 swift_sources=(Fragments FragmentsCore/Sources FragmentsCore/Actions FragmentsCore/Tests FragmentsUITests)

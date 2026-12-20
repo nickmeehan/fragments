@@ -125,21 +125,6 @@ jobs:
       - run: bin/ci ui-test
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
-      - name: Probe what the result bundle holds
-        if: ${{ failure() }}
-        run: |
-          results=build/DerivedData/Logs/Test/ui-tests.xcresult
-          xcrun xcresulttool help export attachments || true
-          xcrun xcresulttool help get test-results || true
-          echo "=== tests"; xcrun xcresulttool get test-results tests --path "$results" || true
-          echo "=== summary"; xcrun xcresulttool get test-results summary --path "$results" || true
-          id=$(xcrun xcresulttool get test-results tests --path "$results" | ruby -rjson -e 'f = ->(n) { n["result"] == "Failed" && n["nodeType"] == "Test Case" ? [n] : (n["children"] || []).flat_map(&f) }; puts JSON.parse($stdin.read)["testNodes"].flat_map(&f).map { |n| n["nodeIdentifier"] }' | head -1) || true
-          echo "=== id $id"
-          echo "=== details"; xcrun xcresulttool get test-results test-details --test-id "$id" --path "$results" || true
-          echo "=== activities"; xcrun xcresulttool get test-results activities --test-id "$id" --path "$results" | head -c 20000 || true
-          echo "=== attachments"; time xcrun xcresulttool export attachments --path "$results" --output-path tmp/attachments || true
-          ls -la tmp/attachments || true
-          cat tmp/attachments/manifest.json || true
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:

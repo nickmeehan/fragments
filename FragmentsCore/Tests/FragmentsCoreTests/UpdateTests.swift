@@ -48,6 +48,10 @@ private let v040 = """
             ])
     }
 
+    @Test func probeAFailingExpectation() {
+        #expect(1 + 1 == 3, "probe: a failing core test, to see how CI marks it")
+    }
+
     @Test func nothingNewerIsNoUpdate() {
         #expect(Update(releases: releases([("v0.6.0", v060)]), current: "0.6.0") == nil)
         #expect(Update(releases: releases([("v0.6.0", v060)]), current: "0.10.0") == nil)
