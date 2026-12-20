@@ -312,19 +312,13 @@ private final class Tour {
     /// it is on most days, then with one; the updater reads its releases again for each.
     private func outsideThePanel() async throws {
         try await step { NSApp.window(withWindowNumber: panel.windowNumber)?.orderOut(nil) }
-        let releases = ProcessInfo.processInfo.environment["FRAGMENTS_RELEASES"]
+        let releases = Updater.shared.releases
         let none = FileManager.default.temporaryDirectory.appending(path: "fragments-no-releases.json")
         try Data("[]".utf8).write(to: none)
-        try await step { _ = setenv("FRAGMENTS_RELEASES", none.path, 1) }
+        try await step { Updater.shared.releases = none.path }
         await Updater.shared.check()
         _ = try await pictureOfMenu("menu")
-        try await step {
-            if let releases {
-                _ = setenv("FRAGMENTS_RELEASES", releases, 1)
-            } else {
-                _ = unsetenv("FRAGMENTS_RELEASES")
-            }
-        }
+        try await step { Updater.shared.releases = releases }
         await Updater.shared.check()
         let menu = try await pictureOfMenu("menu-update")
         try await pictureOfSettings("settings", from: menu)
