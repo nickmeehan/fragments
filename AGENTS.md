@@ -29,6 +29,8 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   for the update view.
 - `renders/` — what `bin/renders` says about its pictures, in Ruby (standard library only): each screen's answer
   against the base, which picture draws each branch of view code, the report.
+- `ci/` — what CI works out before it runs anything, in Ruby (standard library only): how the UI tests are split over
+  Macs.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/*.swift` are the
@@ -42,8 +44,9 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 
 ## Commands
 
-- `bin/ci` — format, lint, core tests, renders tests, app build; `bin/ci --ui` — the app build and UI tests alone (CI
-  only, see below)
+- `bin/ci` — format, lint, core tests, renders tests, ci tests, app build; `bin/ci --ui` — the app and its UI tests
+  built, then run (CI only, see below); `bin/ci STEP...` — only the steps named, which is how each of CI's jobs runs
+  its own
 - `bin/run [--capture|--list]` — build and relaunch the app
 - `swift test --package-path FragmentsCore` — fast loop for Core
 - `open 'fragments://new?text=hi'` / `open fragments://list` — drive a running app from a shell
@@ -51,7 +54,8 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   variants, the menu bar item's menu, the Settings window) into `tmp/renders/head/`, and `variants.md`: which picture
   draws each branch of view code. With `--against`, REF's into `base/` and every screen's answer (no change, changed,
   net new, removed) in `summary.md` and `report/`. Unchanged screens come out identical. Fails when a branch of view
-  code ran for no picture. Uses the app's `--snapshot DIR` mode. CI only, see below.
+  code ran for no picture. Uses the app's `--snapshot DIR` mode. CI only, see below, where its stages (`build`,
+  `tour`, `base REF`, `report`) run on different machines.
 - `bin/check-rex` — the real Rex and Claude Code, driven like ⌘⇧↩, ↩ and ⌘D with a harmless prompt (Nick's Mac only)
 
 ## Verifying a change
@@ -61,10 +65,11 @@ Check each layer your change can break, cheapest first, and say in the PR what y
 - `bin/ci`: logic, every keystroke in `AppModel`, each bundled action against a stand-in. Every change, locally.
 - The UI layers run in CI on every PR, never locally: on a Mac they take over its keyboard and screen. Push, open the
   PR, then `gh pr checks --watch`.
-  - `bin/ci --ui`, the `ui` job: the real app with real key presses (capture, list, hotkey, ⌘K, ⌘,, launch → attach, Rex against
-    a stand-in). Any change to `Fragments/`, a view or an action. When it fails: `gh run view <run id> --log-failed`,
-    and `gh run download <run id> -n ui-test-results` for the result bundle.
-  - `bin/renders --against <base>`, the `renders` job: its PR comment names every screen under its answer, and the
+  - `bin/ci ui-test`, the `ui tests` jobs: the real app with real key presses (capture, list, hotkey, ⌘K, ⌘,, launch →
+    attach, Rex against a stand-in). Four Macs run a share each, and the `ui` job says whether all passed and every
+    test ran, each on one Mac. Any change to `Fragments/`, a view or an action. When it fails:
+    `gh run view <run id> --log-failed`, and `gh run download <run id> -n ui-test-results` for the result bundles.
+  - `bin/renders`, the `renders` job: its PR comment names every screen under its answer, and the
     `report` job puts their pictures on the PR as its `renders` artifact. Run
     `gh run download <run id> -n renders -D tmp/renders` and open every changed, new and removed PNG. A change someone
     can see goes in front of Nick as these renders, never as a mock-up; a screen that changed and shouldn't have is a
@@ -72,6 +77,21 @@ Check each layer your change can break, cheapest first, and say in the PR what y
     step and a picture in the tour (`Fragments/Snapshot.swift`), never a narrower check.
 - Rex, Claude Code, Cowork and Wispr Flow exist only on Nick's Mac. A change to how Rex is driven: `bin/check-rex`
   there, or ask Nick to run it.
+
+## Adding a check to CI
+
+`.github/workflows/ci.yml` is laid out so a run takes as long as its slowest piece. A new check keeps it that way:
+
+- It is a job of its own, beside the others. If it needs the app the UI tests drive, it `needs` `build` and picks the
+  app up (`.github/actions/pick-up`). A build no other job needs, its own job makes, as `renders` does: a hand-over
+  costs a job's start.
+- What it does is a step of `bin/ci` or a stage of a script, so it runs the same on a Mac. The workflow only says
+  which job runs which.
+- What comes out the same from one run to the next is kept under a name made from everything it was made from
+  (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
+- GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
+  A job that only gathers what others made (`ui`, `report`) runs on a Mac too, the one the job before it gave back:
+  GitHub starts a Mac in two seconds and an ubuntu runner in five to twenty.
 
 ## Judgment (what tooling can't check)
 
