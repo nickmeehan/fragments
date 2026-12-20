@@ -113,6 +113,10 @@ jobs:
           run=(build/DerivedData/Build/Products/*.xctestrun)
           read -r -a tests <<< "$CI_UI_TESTS"
           mkdir -p tmp
+          date '+%H:%M:%S first'
+          xcodebuild test-without-building -xctestrun "${run[0]}" -derivedDataPath build/DerivedData \
+            -destination platform=macOS,arch=arm64 -collect-test-diagnostics never \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testQuietHotkeyOpensCapture 2>&1 | tee tmp/first.log
           date '+%H:%M:%S start'
           xcodebuild test-without-building -xctestrun "${run[0]}" -derivedDataPath build/DerivedData \
             -destination platform=macOS,arch=arm64 -resultBundlePath build/DerivedData/Logs/Test/ui-tests.xcresult \
