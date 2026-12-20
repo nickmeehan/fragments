@@ -30,8 +30,8 @@ final class CaptureFlowTests: XCTestCase {
     private func launchList(listing action: String) -> XCUIApplication {
         let app = launch(arguments: ["--list"])
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[action].waitForExistence(timeout: 90), "\(action) should be listed")
+        XCTAssertTrue(app.staticTexts["Actions"].appears(within: 5))
+        XCTAssertTrue(app.staticTexts[action].appears(within: 90), "\(action) should be listed")
         app.typeKey(.escape, modifierFlags: [])
         return app
     }
@@ -56,7 +56,7 @@ final class CaptureFlowTests: XCTestCase {
     func testKeepWritesMarkdown() throws {
         let app = launch()
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("hello from the ui test")
         snapshot(app, "capture")
         editor.typeKey(.return, modifierFlags: .command)
@@ -76,18 +76,18 @@ final class CaptureFlowTests: XCTestCase {
                 .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
         }
         let app = launch(arguments: ["--list"])
-        XCTAssertTrue(app.staticTexts["second thought"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["second thought"].appears(within: 5))
         XCTAssertTrue(app.staticTexts["first thought"].exists)
         snapshot(app, "list")
         app.typeKey("s", modifierFlags: [])  // a letter no longer opens a row
         XCTAssertFalse(app.textViews["draft"].exists)
         app.typeKey("2", modifierFlags: .command)  // ⌘2 = second row = the older fragment
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         XCTAssertEqual(editor.value as? String, "first thought")
         snapshot(app, "detail")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["second thought"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["second thought"].appears(within: 3))
     }
 
     /// Typing in the list filters it instead of jumping, and ↩ opens what's left.
@@ -98,15 +98,15 @@ final class CaptureFlowTests: XCTestCase {
                 .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
         }
         let app = launch(arguments: ["--list"])
-        XCTAssertTrue(app.staticTexts["second thought"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["filter"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["second thought"].appears(within: 5))
+        XCTAssertTrue(app.textFields["filter"].appears(within: 3))
         app.typeText("fir")
-        XCTAssertTrue(app.staticTexts["second thought"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["second thought"].isGone(within: 3))
         XCTAssertTrue(app.staticTexts["first thought"].exists)
         snapshot(app, "list-filter")
         app.typeKey(.return, modifierFlags: [])
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         XCTAssertEqual(editor.value as? String, "first thought")
     }
 
@@ -117,14 +117,14 @@ final class CaptureFlowTests: XCTestCase {
                 .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
         }
         let app = launch(arguments: ["--list"])
-        XCTAssertTrue(app.staticTexts["second thought"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["filter"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["second thought"].appears(within: 5))
+        XCTAssertTrue(app.textFields["filter"].appears(within: 3))
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey("t", modifierFlags: .command)
-        XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["title"].appears(within: 3))
         app.typeText("Errand")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["Errand"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Errand"].appears(within: 3))
         XCTAssertTrue(waitForFile("20260101-000000-0000.md", containing: "title: Errand"), "the second row is titled")
         XCTAssertTrue(app.staticTexts["second thought"].exists, "the first row keeps its text")
         XCTAssertFalse(
@@ -139,21 +139,21 @@ final class CaptureFlowTests: XCTestCase {
                 .write(to: folder.appending(path: "20260101-00000\(index)-0000.md"), atomically: true, encoding: .utf8)
         }
         let app = launch(arguments: ["--list"])
-        XCTAssertTrue(app.staticTexts["third thought"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["filter"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["third thought"].appears(within: 5))
+        XCTAssertTrue(app.textFields["filter"].appears(within: 3))
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey("t", modifierFlags: .command)
-        XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["title"].appears(within: 3))
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.textFields["title"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["title"].isGone(within: 3))
         app.typeKey(.return, modifierFlags: [])
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         XCTAssertEqual(editor.value as? String, "second thought", "a cancelled ⌘T leaves the cursor on its row")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["third thought"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["third thought"].appears(within: 3))
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         XCTAssertEqual(editor.value as? String, "second thought", "coming back from a note leaves the cursor on it")
     }
 
@@ -189,12 +189,12 @@ final class CaptureFlowTests: XCTestCase {
         try addFakeOpen()
         var app = launch(defaults: ["projectFolder": folder.path, "effort": "high"])
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("say hello")
         editor.typeKey("k", modifierFlags: .command)  // wait in ⌘K until Rex has compiled
-        XCTAssertTrue(app.staticTexts["Rex"].waitForExistence(timeout: 90), "Rex should compile and be listed")
+        XCTAssertTrue(app.staticTexts["Rex"].appears(within: 90), "Rex should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         editor.typeKey(.return, modifierFlags: [.command, .shift])
 
         let file = try XCTUnwrap(waitForMarkdown().first)
@@ -210,7 +210,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(log.hasSuffix("-C c1 do session.select session_id=session:new\n"), log)
 
         app = launchList(listing: "Rex")
-        XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["say hello"].appears(within: 5))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(waitForFile("rex.log", containing: "session_id=session:alive"), "↩ should show the session")
         XCTAssertTrue(
@@ -221,12 +221,12 @@ final class CaptureFlowTests: XCTestCase {
             "only ↩ brings Rex forward, not ⌘⇧↩")
 
         app = launchList(listing: "Rex")
-        XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["say hello"].appears(within: 5))
         app.typeKey("t", modifierFlags: .command)
-        XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.textFields["title"].appears(within: 3))
         app.typeText("Greeting")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["Greeting"].waitForExistence(timeout: 3), "the list should stay, titled")
+        XCTAssertTrue(app.staticTexts["Greeting"].appears(within: 3), "the list should stay, titled")
         XCTAssertTrue(waitForFile(file, containing: "title: Greeting"), "the title should be saved")
         XCTAssertTrue(
             waitForFile(
@@ -238,7 +238,7 @@ final class CaptureFlowTests: XCTestCase {
         try #"{"sessions": [{"session_id": "session:alive", "label": "Renamed in Rex"}]}"#
             .write(to: folder.appending(path: "sessions"), atomically: true, encoding: .utf8)
         app = launch(arguments: ["--list"])
-        XCTAssertTrue(app.staticTexts["Renamed in Rex"].waitForExistence(timeout: 10), "Rex's name should come back")
+        XCTAssertTrue(app.staticTexts["Renamed in Rex"].appears(within: 10), "Rex's name should come back")
         XCTAssertTrue(waitForFile(file, containing: "title: Renamed in Rex"), "and be saved as the title")
     }
 
@@ -296,10 +296,10 @@ final class CaptureFlowTests: XCTestCase {
         try addEcho()
         let app = launch()
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("sent from kickoffs")
         editor.typeKey("k", modifierFlags: .command)
-        XCTAssertTrue(app.staticTexts["Echo"].waitForExistence(timeout: 90), "Echo should compile and be listed")
+        XCTAssertTrue(app.staticTexts["Echo"].appears(within: 90), "Echo should compile and be listed")
         snapshot(app, "kickoffs")
         app.textFields.firstMatch.typeText("ech")
         app.typeKey(.return, modifierFlags: [])
@@ -315,40 +315,40 @@ final class CaptureFlowTests: XCTestCase {
         try addEcho()
         let app = launch(arguments: ["--list"])
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Echo"].waitForExistence(timeout: 90), "Echo should compile and be listed")
+        XCTAssertTrue(app.staticTexts["Actions"].appears(within: 5))
+        XCTAssertTrue(app.staticTexts["Echo"].appears(within: 90), "Echo should compile and be listed")
         app.typeKey("j", modifierFlags: [])  // Echo is yours
         app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["off"].waitForExistence(timeout: 3), "space should turn Echo off")
+        XCTAssertTrue(app.staticTexts["off"].appears(within: 3), "space should turn Echo off")
         app.typeKey(" ", modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["off"].waitForNonExistence(timeout: 3), "space again should turn it back on")
+        XCTAssertTrue(app.staticTexts["off"].isGone(within: 3), "space again should turn it back on")
 
         app.typeKey("r", modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["press a ⌘ chord…"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["press a ⌘ chord…"].appears(within: 3))
         app.typeKey(.return, modifierFlags: [.command, .option])
-        XCTAssertTrue(app.staticTexts["⌘⌥↩ is Cowork's. Press another."].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["⌘⌥↩ is Cowork's. Press another."].appears(within: 3))
         snapshot(app, "actions-taken")
         app.typeKey("e", modifierFlags: [.command, .shift])
-        XCTAssertTrue(app.staticTexts["⌘⇧E"].waitForExistence(timeout: 3), "a free chord should be taken")
+        XCTAssertTrue(app.staticTexts["⌘⇧E"].appears(within: 3), "a free chord should be taken")
 
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["Prefix"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Prefix"].appears(within: 3))
         app.typeKey(.return, modifierFlags: [])
         let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertTrue(field.appears(within: 3))
         field.typeText("pre-")
         snapshot(app, "setting-editing")
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["pre-"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["pre-"].appears(within: 3))
 
         // Both reach the action: back to the list, ⌘N for a new fragment, and the new chord sends it with the prefix.
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("n", modifierFlags: .command)
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         editor.typeText("echoed")
         editor.typeKey("e", modifierFlags: [.command, .shift])
         XCTAssertTrue(waitForFile("echo.txt", containing: "pre-echoed"))
@@ -380,18 +380,18 @@ final class CaptureFlowTests: XCTestCase {
             """)
         var app = launch()
         let editor = app.textViews["draft"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("file a ticket")
         editor.typeKey("k", modifierFlags: .command)  // wait in ⌘K until Ticket has compiled
-        XCTAssertTrue(app.staticTexts["Ticket"].waitForExistence(timeout: 90), "Ticket should compile and be listed")
+        XCTAssertTrue(app.staticTexts["Ticket"].appears(within: 90), "Ticket should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        XCTAssertTrue(editor.appears(within: 3))
         editor.typeKey("t", modifierFlags: .command)
 
         let fragment = try XCTUnwrap(waitForMarkdown().first)
         XCTAssertTrue(waitForFile(fragment, containing: "session: T-1"), "the session should be saved in the fragment")
         app = launchList(listing: "Ticket")
-        XCTAssertTrue(app.staticTexts["file a ticket"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["file a ticket"].appears(within: 5))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(waitForFile("attached.txt", containing: "attach T-1"))
         XCTAssertTrue(waitForFile(fragment, containing: "session: T-2"), "attach's session should replace start's")
@@ -403,7 +403,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.textViews["draft"].exists)
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         app.typeKey(" ", modifierFlags: .option)
-        XCTAssertTrue(app.textViews["draft"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["draft"].appears(within: 5))
     }
 
     /// Its default chord, so a macOS shortcut taking ⌃⌥Space on a fresh Mac shows up here.
@@ -412,6 +412,19 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertFalse(app.textViews["draft"].exists)
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         app.typeKey(" ", modifierFlags: [.control, .option])
-        XCTAssertTrue(app.textViews["draft"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["draft"].appears(within: 5))
+    }
+}
+
+extension XCUIElement {
+    /// Whether the element is on screen within `timeout`. Looks at once: `waitForExistence` looks for the first time
+    /// after a second, and most of what a test waits for is already there.
+    fileprivate func appears(within timeout: TimeInterval) -> Bool {
+        exists || waitForExistence(timeout: timeout)
+    }
+
+    /// Whether the element is off screen within `timeout`, looking at once for the same reason.
+    fileprivate func isGone(within timeout: TimeInterval) -> Bool {
+        !exists || waitForNonExistence(timeout: timeout)
     }
 }
