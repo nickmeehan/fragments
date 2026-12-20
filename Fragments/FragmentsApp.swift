@@ -22,7 +22,6 @@ struct FragmentsApp: App {
     }
 }
 
-/// The menu's first item while a newer release is out. A view of its own, so it appears when a check finds one.
 private struct UpdateItem: View {
     let open: (Update) -> Void
 

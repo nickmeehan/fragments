@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# PreToolUse (Edit|Write): block the dodges that turn a red build green. Scans only ADDED content.
 set -uo pipefail
 input=$(cat)
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"

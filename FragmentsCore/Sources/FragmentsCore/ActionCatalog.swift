@@ -1,6 +1,5 @@
 import Foundation
 
-/// An action Fragments found, bundled in the app or yours, and what building it gave.
 public struct FoundAction: Equatable, Sendable {
     public enum Origin: String, Sendable {
         case bundled, yours
@@ -29,11 +28,8 @@ public struct FoundAction: Equatable, Sendable {
     }
 }
 
-/// What you chose for one action in the Actions view. Anything unset falls back to the action's own default,
-/// so only real choices are stored and a new action needs no migration.
 public struct ActionChoice: Codable, Equatable, Sendable {
     public var on: Bool?
-    /// Rebinds the action; empty or nil keeps the chord it declares.
     public var chord: String?
     public var settings: [String: String]?
 
@@ -44,41 +40,31 @@ public struct ActionChoice: Codable, Equatable, Sendable {
     }
 }
 
-/// An action as capture and Settings see it: what it says about itself merged with what you chose.
 public struct ActionInfo: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var origin: FoundAction.Origin
     public var program: URL
-    /// Nil while it compiles or when it didn't.
     public var manifest: Manifest?
     public var isBuilding: Bool
-    /// The chord in effect: yours if you rebound it, else the action's.
     public var chord: KeyCombo?
-    /// Offered in capture. False when you turned it off, and when a problem keeps it off.
     public var on: Bool
-    /// Why it can't be on, in words for the Actions view.
     public var problem: String?
-    /// Only the values you changed; the action supplies its own defaults for the rest.
     public var settings: [String: String]
     public var isDictation = false
 
-    /// The capture footer's entry: `⌘⌥↩ Cowork`.
     public var hint: String {
         (chord?.symbols ?? "") + " " + name
     }
 
-    /// Open, run or launch; nil until it has compiled and answered its manifest.
     public var kind: ActionType? {
         manifest.flatMap { ActionType(rawValue: $0.type) }
     }
 
-    /// The SF Symbol it's drawn with: its own, else its kind's, and a run's bolt until it has compiled.
     public var icon: String {
         manifest?.icon ?? kind?.icon ?? ActionType.run.icon
     }
 
-    /// It never answered a manifest: the build failed, and `problem` says how.
     public var didNotCompile: Bool {
         manifest == nil && !isBuilding && problem != nil
     }
@@ -94,15 +80,12 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
 }
 
 extension ActionChoice {
-    /// One edit from the Actions view.
     public enum Change: Equatable, Sendable {
         case on(Bool)
         case chord(String)
-        /// Nil or empty goes back to the action's default.
         case setting(key: String, value: String?)
     }
 
-    /// Applies an edit, keeping only what differs from the defaults so the stored JSON stays small.
     public mutating func apply(_ change: Change) {
         switch change {
         case .on(let on):
@@ -117,15 +100,11 @@ extension ActionChoice {
     }
 }
 
-/// What the shell runs: `<program> start` when a chord starts an action, `<program> attach` when ↩ in the list comes
-/// back to a launch, `<program> retitle` when ⌘T titles one, `<program> end` when ⌘D trashes one. The input goes on
-/// stdin.
 public struct ActionRun: Equatable, Sendable {
     public var name: String
     public var program: URL
     public var verb: ActionVerb
     public var input: ActionInput
-    /// A launch's start and attach print the session to keep; the shell reads it and hands it to `AppModel.started`.
     public var returnsSession: Bool
     public var appToBringForward: String?
 
@@ -142,19 +121,14 @@ public struct ActionRun: Equatable, Sendable {
     }
 }
 
-/// What the shell runs when the list opens: `<program> titles`, with every fragment that launch action started.
 public struct TitlesRun: Equatable, Sendable {
     public var program: URL
     public var input: TitlesInput
 }
 
-/// Decides which actions capture offers: merges the bundled ones with yours, applies your choices, and keeps
-/// every chord to one action.
 public enum ActionCatalog {
-    /// Bundled actions arrive off unless they are listed here; one of yours arrives on.
     public static let onByDefault: Set<String> = ["cowork", "rex"]
 
-    /// Chords no action may take, with what owns them.
     public static let reserved: [KeyCombo: String] = {
         var owners: [KeyCombo: String] = [
             KeyCombo(modifiers: .command, key: "return"): "keep",
@@ -166,8 +140,6 @@ public enum ActionCatalog {
         return owners
     }()
 
-    /// Who already has this chord, for the Actions view while it records a new one: a reserved owner, or another
-    /// action that is on. Nil when it's free.
     public static func owner(of chord: KeyCombo, among actions: [ActionInfo], except id: String) -> String? {
         reserved[chord] ?? actions.first { $0.id != id && $0.on && $0.chord == chord }?.name
     }
@@ -185,8 +157,6 @@ public enum ActionCatalog {
         return choices.filter { $0.value != ActionChoice() }
     }
 
-    /// Bundled actions first, then yours, each in folder order; one of yours replaces a bundled action with the
-    /// same id. An earlier action that is on keeps a chord a later one also wants.
     public static func resolve(
         _ found: [FoundAction], tools: [FoundAction] = [], choices: [String: ActionChoice],
         dictation: [String: ActionChoice] = [:]
@@ -271,7 +241,6 @@ public enum ActionCatalog {
         }
     }
 
-    /// Nil when the chord can be bound. Reserved chords are reported later with their owner, like any clash.
     static func chordProblem(_ written: String) -> String? {
         guard let chord = KeyCombo(written) else { return "“\(written)” isn't a key combination." }
         guard chord.modifiers.contains(.command) else {

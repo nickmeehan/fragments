@@ -1,4 +1,3 @@
-# Prints one dotted field from the hook's stdin JSON. Usage: json-field.py tool_input.command
 import json
 import sys
 

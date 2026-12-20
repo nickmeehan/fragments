@@ -1,8 +1,6 @@
 import Foundation
 import FragmentsAction
 
-/// A run action with one setting of each kind, and two with nothing of their own to show (a text with no placeholder,
-/// a choice whose default is empty), so the renders show every row the settings view can draw. Renders never run it.
 @main
 struct Remind: RunAction {
     static let name = "Remind"

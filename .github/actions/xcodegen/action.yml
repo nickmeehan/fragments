@@ -1,7 +1,3 @@
-# bin/setup installs XcodeGen with Homebrew when it isn't there, and the runner's image doesn't have it: Homebrew took
-# five seconds of each job that builds the app. XcodeGen's release is a zip laid out like Homebrew's folders, unpacked
-# in a second. One release, checked against its checksum: a new one comes in when someone moves this, not on every PR
-# at once. If it can't be had, bin/setup still has Homebrew.
 name: XcodeGen
 description: Put XcodeGen's release on the PATH, for bin/setup to find.
 runs:

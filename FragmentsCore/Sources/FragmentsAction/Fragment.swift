@@ -62,8 +62,6 @@ public struct Fragment: Equatable, Identifiable, Sendable {
         return line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 
-    // MARK: Markdown
-
     public var markdown: String {
         var head = ["id: \(id)", "created: \(createdAt.formatted(.iso8601))", "action: \(action)"]
         if let title { head.append("title: \(title)") }
@@ -91,18 +89,15 @@ public struct Fragment: Equatable, Identifiable, Sendable {
         text = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let written = { (key: String) in fields[key].flatMap { $0.isEmpty ? nil : $0 } }
         title = written("title")
-        // Before Rex was an action, its fragments said `claude`.
-        action = written("action").map { $0 == "claude" ? "rex" : $0 } ?? "keep"
-        // Before launch actions, Rex wrote its label as `session` and the id it needs as `claude_session`.
-        session = (written("claude_session") ?? written("session")).map {
+        let rexBeforeItWasAnAction = "claude"
+        action = written("action").map { $0 == rexBeforeItWasAnAction ? "rex" : $0 } ?? "keep"
+        let rexSessionBeforeLaunchActions = written("claude_session")
+        session = (rexSessionBeforeLaunchActions ?? written("session")).map {
             Session(id: $0, folder: written("folder"), resume: written("resume"))
         }
     }
 }
 
-// MARK: On the wire
-
-/// What an action sees of a fragment. The session is there once a launch action has started one, so `attach` has it.
 extension Fragment: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, created, text, title, action, session

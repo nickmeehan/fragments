@@ -1,4 +1,3 @@
-# Deploys site/ to GitHub Pages. One-time: repo Settings → Pages → Source: GitHub Actions.
 name: Pages
 on:
   push:

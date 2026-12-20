@@ -6,8 +6,6 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "FragmentsCore", targets: ["FragmentsCore"])],
     targets: [
-        // What every action imports. Zero dependencies, Foundation only: the app ships it as source and compiles it
-        // with the user's swiftc, so it must build alone.
         .target(name: "FragmentsAction"),
         .target(name: "FragmentsCore", dependencies: ["FragmentsAction"]),
         .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),

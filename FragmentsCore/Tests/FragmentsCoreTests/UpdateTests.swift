@@ -3,7 +3,6 @@ import Testing
 
 @testable import FragmentsCore
 
-/// GitHub's list of releases, as `api.github.com/repos/…/releases` answers: newest first, generated notes.
 private func releases(_ entries: [(tag: String, body: String)], draft: String? = nil, prerelease: String? = nil)
     -> Data
 {
@@ -59,16 +58,16 @@ private let v040 = """
         #expect(Update(releases: json, current: "0.1.0")?.releases.map(\.version) == ["0.6.0"])
     }
 
-    /// A rate limit or an error page answers with something else; it is no update, not a crash.
     @Test func anythingButAListOfReleasesIsNoUpdate() {
         #expect(Update(releases: Data(#"{"message": "API rate limit exceeded"}"#.utf8), current: "0.1.0") == nil)
         #expect(Update(releases: Data("<html>".utf8), current: "0.1.0") == nil)
     }
 
-    /// The version goes into the download URL, so only a v and dotted numbers make a release.
     @Test func aTagThatIsntAVersionIsSkipped() {
         let json = releases([("v1.0.0/../../evil", v060), ("latest", v060), ("v2..0", v060), ("v0.6.0", v060)])
-        #expect(Update(releases: json, current: "0.1.0")?.releases.map(\.version) == ["0.6.0"])
+        #expect(
+            Update(releases: json, current: "0.1.0")?.releases.map(\.version) == ["0.6.0"],
+            "the version goes into the download URL")
     }
 
     @Test func versionsCompareByNumber() {

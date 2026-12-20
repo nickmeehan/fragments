@@ -14,7 +14,6 @@ class ReportTest < Minitest::Test
     }
   SWIFT
 
-  # A checkout with one view, and the renders of a tour that drew `drawn` of its two variants.
   def renders(root, pictures:, drawn: ["\"None\"", "\"Some\""])
     FileUtils.mkdir_p("#{root}/Fragments")
     File.write("#{root}/Fragments/Panel.swift", VIEW)
@@ -127,7 +126,7 @@ class ReportTest < Minitest::Test
       summary = File.read("#{folder}/summary.md")
       assert_equal "**Renders**: 1 screen, nothing to compare it with", summary.lines.first.chomp
       assert_includes summary, "The tour stopped early, so screens after that point have no picture: snapshot failed"
-      refute File.exist?("#{folder}/report") # nothing to publish without a base
+      refute File.exist?("#{folder}/report"), "nothing to publish without a base"
     end
   end
 
@@ -169,7 +168,7 @@ class ReportTest < Minitest::Test
       Renders::Report.new(folder, root: root, against: "origin/main").write
       attached = Dir.children("#{folder}/report").grep(/\.png\z/)
       assert_equal 50, attached.size
-      assert_includes attached, "screen-52.before.png" # the changed screen comes first
+      assert_includes attached, "screen-52.before.png", "the changed screen comes first"
       assert_includes File.read("#{folder}/report/report.md"),
                       "No room for the picture here: `head/screen-51.png` in the `renders` workflow artifact."
     end

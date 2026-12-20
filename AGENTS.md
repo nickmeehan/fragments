@@ -31,6 +31,7 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   against the base, which picture draws each branch of view code, the report.
 - `ci/` — what CI works out before it runs anything, in Ruby (standard library only): how the UI tests are split over
   Macs, and each file's time made from what is in it, so a build kept from another run rebuilds only what changed.
+  Its tests also hold the rules the workflow and the sources keep that no compiler checks.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/*.swift` are the

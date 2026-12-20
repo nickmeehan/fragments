@@ -7,7 +7,6 @@ import Testing
 @testable import Rex
 @testable import WisprFlow
 
-/// An action with one setting of every kind, the way someone would write it in ~/.fragments/actions.
 private struct Remind: RunAction {
     static let name = "Remind"
     static let chord: Chord = "cmd+control+return"
@@ -24,7 +23,6 @@ private let sample = Fragment(
     id: "20261111-090000-00ff", createdAt: Date(timeIntervalSince1970: 1_800_000_000), text: "buy stamps",
     action: "remind")
 
-/// Answers one verb as the Remind program would, with `input` on its stdin.
 private func respond(
     _ verb: String?, _ input: ActionInput? = nil, perform: (Remind, Fragment) throws -> Void = { _, _ in }
 ) throws -> Data? {
@@ -37,8 +35,6 @@ private func respond(
         })
 }
 
-/// A launch action, the way someone would write one: it starts a session and can come back to it. It writes neither
-/// retitle nor titles.
 private struct Ticket: LaunchAction {
     static let name = "Ticket"
     static let chord: Chord = "cmd+t"
@@ -113,7 +109,7 @@ private struct Listen: DictationTool {
         #expect(manifest.name == "Remind")
         #expect(manifest.chord == "cmd+control+return")
         #expect(manifest.type == "run")
-        #expect(manifest.icon == "bolt")  // Remind names no icon, so it gets its kind's
+        #expect(manifest.icon == "bolt", "Remind names no icon, so it gets its kind's")
         #expect(
             manifest.settings == [
                 SettingSpec(key: "folder", label: "Project folder", kind: .folder, defaultValue: "~/code"),
@@ -129,7 +125,6 @@ private struct Listen: DictationTool {
         #expect(manifest == ActionProgram.manifest(of: Remind.self, type: .run))
     }
 
-    /// Stored values fill the properties; anything not stored keeps the default the action declares.
     @Test func startFillsTheSettingsAndPassesTheFragment() throws {
         let input = ActionInput(
             fragment: sample, settings: ["model": "opus", "notify": "true", "folder": "~/elsewhere", "gone": "x"])
@@ -184,7 +179,6 @@ private struct Listen: DictationTool {
         #expect(remind.startBringsAppForward == nil)
     }
 
-    /// Attach gets the session and prints the one to keep in its place.
     @Test func attachGetsTheSessionBackAndPrintsTheOneToKeep() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -194,8 +188,7 @@ private struct Listen: DictationTool {
                 == Session(id: "T-7 again", folder: "/work"))
     }
 
-    /// One run answers for every fragment; an action that doesn't write titles says nothing about any of them.
-    @Test func titlesAnswerForEveryFragmentAtOnce() throws {
+    @Test func titlesSayNothingAboutAnyFragmentUnlessTheActionWritesThem() throws {
         var started = sample
         started.session = Session(id: "T-7")
         let output = try #require(try launchTitles([started, sample]))
@@ -203,15 +196,14 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try respond("titles", ActionInput(fragment: sample)) }
     }
 
-    /// Null means "no title" and an absent id means "can't tell": both survive the wire.
     @Test func noTitleAndUnknownStayApartOnTheWire() throws {
         let result = TitlesResult(titles: ["a": "Login bug", "b": nil])
         let data = try ActionWire.encoder.encode(result)
         #expect(String(decoding: data, as: UTF8.self) == #"{"titles":{"a":"Login bug","b":null}}"#)
         let decoded = try ActionWire.decoder.decode(TitlesResult.self, from: data)
         #expect(decoded == result)
-        #expect(decoded.titles["c"] == nil)
-        #expect(decoded.titles["b"] == .some(nil))
+        #expect(decoded.titles["c"] == nil, "an absent id means can't tell")
+        #expect(decoded.titles["b"] == .some(nil), "null means no title")
     }
 
     @Test func attachWithoutASessionSaysSo() {
@@ -220,7 +212,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try launch("end", sample) }
     }
 
-    /// Ticket writes neither retitle nor end: it still compiles, and each does nothing.
     @Test func retitleAndEndDoNothingUnlessTheActionWritesThem() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -229,7 +220,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try respond("end", ActionInput(fragment: started)) }
     }
 
-    /// Open and run actions hand the thought off; there is nothing to come back to.
     @Test func onlyALaunchActionAttaches() {
         #expect(throws: ActionProgram.Failure.self) { try respond("attach", ActionInput(fragment: sample)) }
     }
@@ -240,14 +230,12 @@ private struct Listen: DictationTool {
         #expect(try ActionWire.decoder.decode(ActionInput.self, from: data) == input)
     }
 
-    /// `+`, `&` and `?` would each change the text under one query decoder or another if left bare.
     @Test func queryEscapingLeavesOnlyUnreservedCharacters() {
         #expect("1+1 & \"why\"?\n— caf\u{E9}".queryEscaped == "1%2B1%20%26%20%22why%22%3F%0A%E2%80%94%20caf%C3%A9")
         #expect("a-b_c.d~e".queryEscaped == "a-b_c.d~e")
     }
 }
 
-/// A folder standing in for Claude's IndexedDB: each file is written as given, bytes and all.
 private func claudeCache(_ files: [String: Data]) throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(path: "claude-cache-\(UUID())")
     for (name, data) in files {
@@ -260,6 +248,10 @@ private func claudeCache(_ files: [String: Data]) throws -> URL {
 
 private func bytes(_ parts: String...) -> Data {
     Data(parts.joined().utf8)
+}
+
+private func lengthPrefixed(_ id: String) -> String {
+    "\"" + String(Unicode.Scalar(UInt8(id.utf8.count))) + id
 }
 
 @Suite struct CoworkTests {
@@ -287,27 +279,24 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Cowork.task("cse_01AA").absoluteString == "claude://claude.ai/cowork/cse_01AA")
     }
 
-    /// Shaped like Claude's cache on 2026-11-17: an id as a length-prefixed string (`"`, 28, the id, then the next
-    /// field's type letter), a hundred-odd bytes from the prompt the task began with.
     @Test func aTaskIsFoundByItsOpeningWordsNearestFirst() throws {
         let filler = String(repeating: "\u{1}x", count: 60)
         let first = "Draft the Q2 update for Arbor, then the deck"
         let cache = try claudeCache([
             "leveldb/000507.log": bytes(
-                "\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAN", filler, first, filler,
+                lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "N", filler, first, filler,
                 "e:cse_01BBBBBBBBBBBBBBBBBBBBBB\"", filler, "buy stamps on the way home"),
             "blob/a7/8f/8fea": bytes(String(repeating: filler, count: 9), "the end"),
         ])
         #expect(Cowork.taskID(startingWith: first + "\nmore", in: cache) == "cse_01AAAAAAAAAAAAAAAAAAAAAA")
         #expect(Cowork.taskID(startingWith: "buy stamps on the way home", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
         #expect(Cowork.taskID(startingWith: "never sent", in: cache) == nil)
-        #expect(Cowork.taskID(startingWith: "the end", in: cache) == nil)  // no id within 1 KB
+        #expect(Cowork.taskID(startingWith: "the end", in: cache) == nil, "no id within 1 KB")
         #expect(Cowork.taskID(startingWith: "  \n", in: cache) == nil)
     }
 
-    /// A prompt kept as two-byte text, or as JSON that escapes its quotes, is still found by its opening words.
     @Test func aTaskIsFoundWhateverTheEncoding() throws {
-        var twoByte = Data("\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAA".utf8)
+        var twoByte = Data(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA").utf8)
         twoByte.append("Café — the Q4 invoice".data(using: .utf16LittleEndian)!)
         let cache = try claudeCache([
             "a": twoByte, "b": bytes(#"{"id":"cse_01BBBBBBBBBBBBBBBBBBBBBB","prompt":"Ask \"Arbor\" why"}"#),
@@ -316,18 +305,15 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Cowork.taskID(startingWith: "Ask \"Arbor\" why", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
     }
 
-    /// The length byte caps an id the next field's letter follows; a JSON id ends at its quote; a stub is no id.
     @Test func idsAreReadWholeAndNoFurther() {
-        let ids = Cowork.taskIDs(
-            in: bytes("cse_short \"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAN \"cse_01BBBBBBBBBBBBBBBBBBBBBB\" cse_"))
+        let cache = bytes(
+            "cse_short ", lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "N \"cse_01BBBBBBBBBBBBBBBBBBBBBB\" cse_")
+        let ids = Cowork.taskIDs(in: cache)
         #expect(ids.map(\.id) == ["cse_01AAAAAAAAAAAAAAAAAAAAAA", "cse_01BBBBBBBBBBBBBBBBBBBBBB"])
         #expect(ids.first?.at == 12)
     }
 }
 
-/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs each link, and a stand-in cache
-/// (`FRAGMENTS_CLAUDE_CACHE`), both named in the environment Cowork is handed. Never the process's: a `setenv` while
-/// another test starts a process can make that start fail.
 @Suite struct CoworkLaunchTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "cowork-test-\(UUID())")
     private var opened: [String] {
@@ -351,22 +337,20 @@ private func bytes(_ parts: String...) -> Data {
         #expect(opened == ["-g claude://cowork/new?q=buy%20stamps"])
     }
 
-    /// Sent since: found by its opening words, opened, and handed back to be kept.
     @Test func attachFindsTheSentTaskAndHandsItBack() throws {
-        let cowork = try cowork(cache: ["log": bytes("\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAS\u{4}", "buy stamps")])
+        let cowork = try cowork(
+            cache: ["log": bytes(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "S\u{4}", "buy stamps")])
         let kept = try cowork.attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "cse_01AAAAAAAAAAAAAAAAAAAAAA"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
     }
 
-    /// A known task opens straight away, with no look in the cache.
     @Test func attachOpensAKnownTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(kept == Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
     }
 
-    /// Never sent, or no longer cached: the thought opens as a draft again, and stays one.
     @Test func attachOpensTheDraftAgainWhenClaudeHasNoTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "draft"))
@@ -374,14 +358,10 @@ private func bytes(_ parts: String...) -> Data {
     }
 }
 
-/// Rex against a stand-in `rex` (`FRAGMENTS_REX`) that logs what it was asked and answers like Rex Beta 1925, named in
-/// the environment Rex is handed, never the process's (see `CoworkLaunchTests`).
 @Suite struct RexTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "rex-test-\(UUID())")
     private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
 
-    /// `alive` makes `session inspect` find the session; `select-fails` makes Rex refuse everything else (show, rename,
-    /// kill); `ls-fails` makes `session ls` fail. `session ls` prints the file `sessions`.
     private func rex(settings: [String: String] = [:], _ flags: String...) throws -> Rex {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for flag in flags { FileManager.default.createFile(atPath: folder.appending(path: flag).path, contents: nil) }
@@ -442,7 +422,6 @@ private func bytes(_ parts: String...) -> Data {
                 """)
     }
 
-    /// The session is Rex's; what resumes it is Claude's conversation, chosen here.
     @Test func startOpensASessionNamedAfterTheFragmentAndShowsIt() throws {
         let session = try rex(settings: ["folder": folder.path]).start(sample)
         #expect(session.id == "session:new")
@@ -455,10 +434,9 @@ private func bytes(_ parts: String...) -> Data {
         #expect(calls.suffix(2) == ["client list --json", "-C client:app do session.select session_id=session:new"])
     }
 
-    /// A fragment from before `resume:` kept Claude's id as its session: found by the name it was started under, and
-    /// handed back in the new shape.
     @Test func attachShowsTheSessionWhileItIsAlive() throws {
-        let kept = try rex("alive").attach(sample, to: Session(id: "sid", folder: "/p"))
+        let fromBeforeResume = Session(id: "sid", folder: "/p")
+        let kept = try rex("alive").attach(sample, to: fromBeforeResume)
         #expect(
             log.split(separator: "\n") == [
                 "session inspect --json -- frag-20261111-090000-00ff", "client list --json",
@@ -467,14 +445,12 @@ private func bytes(_ parts: String...) -> Data {
         #expect(kept == Session(id: "session:alive", folder: "/p", resume: "sid"))
     }
 
-    /// By Rex's id first, so a session renamed in Rex is still found.
     @Test func attachFindsTheSessionByRexsIdWhateverItIsCalled() throws {
         let session = Session(id: "session:started", resume: "sid")
         try _ = rex("alive").attach(sample, to: session)
         #expect(log.hasPrefix("session inspect --json -- session:started\nclient list --json\n"))
     }
 
-    /// Gone (a reboot): a new session resumes the conversation, and its id is handed back to be kept.
     @Test func attachResumesTheConversationWhenTheSessionIsGone() throws {
         let kept = try rex().attach(sample, to: Session(id: "session:gone", folder: folder.path, resume: "sid"))
         #expect(
@@ -486,14 +462,12 @@ private func bytes(_ parts: String...) -> Data {
         #expect(kept == Session(id: "session:new", folder: folder.path, resume: "sid"))
     }
 
-    /// The session it opened is open whether or not Rex will show it, so the fragment keeps it.
     @Test func aSessionOpenedAgainIsKeptWhenRexWontShowIt() throws {
         let kept = try rex("select-fails").attach(sample, to: Session(id: "session:gone", resume: "sid"))
         #expect(kept.id == "session:new")
     }
 
-    /// Opened again, a titled fragment's session takes the title by a rename, so one that starts with a dash is safe.
-    @Test func aSessionOpenedAgainTakesTheTitle() throws {
+    @Test func aSessionOpenedAgainTakesTheTitleEvenOneThatStartsWithADash() throws {
         var titled = sample
         titled.title = "-fix it's broken"
         try _ = rex().attach(titled, to: Session(id: "sid", folder: folder.path))
@@ -517,7 +491,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(log.hasSuffix("session rename -- session:alive frag-20261111-090000-00ff\n"))
     }
 
-    /// Nothing running: nothing to rename. Attach opens it again under the new title.
     @Test func retitleLeavesASessionThatIsGone() throws {
         var titled = sample
         titled.title = "Login bug"
@@ -526,7 +499,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(!log.contains("new "))
     }
 
-    /// The session ↩ would show is the one that closes: found by Rex's id, killed by it.
     @Test func endClosesTheRunningSession() throws {
         try rex("alive").end(sample, in: Session(id: "session:started", resume: "sid"))
         #expect(
@@ -535,7 +507,6 @@ private func bytes(_ parts: String...) -> Data {
             ])
     }
 
-    /// Nothing running (closed, a reboot): nothing to close, and nothing is opened to close it.
     @Test func endLeavesASessionThatIsGone() throws {
         try rex().end(sample, in: Session(id: "session:gone", resume: "sid"))
         #expect(!log.contains("kill"))
@@ -547,8 +518,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(throws: Rex.Problem.self) { try rex.end(sample, in: Session(id: "session:started", resume: "sid")) }
     }
 
-    /// One `rex session ls` answers for every fragment. A name of its own is the title, `frag-<id>` is none, and a
-    /// session Rex doesn't list or a fragment from before `resume:` says nothing.
     @Test func titlesAreTheNamesRexListsNow() throws {
         let rex = try rex()
         try """
@@ -568,7 +537,7 @@ private func bytes(_ parts: String...) -> Data {
             launched("z", Session(id: "session:a")),
         ])
         #expect(titles == ["x": "Renamed in Rex", "20261111-090000-00ff": nil])
-        #expect(log == "session ls --json\n")
+        #expect(log == "session ls --json\n", "one session ls answers for every fragment")
     }
 
     @Test func titlesSayNothingWhenRexIsntAnswering() throws {
@@ -589,6 +558,31 @@ private func bytes(_ parts: String...) -> Data {
         } catch {
             #expect("\(error)".hasSuffix("Turn on Remote Control\n"))
         }
+    }
+
+    @Test func theSessionIdIsFoundInWhateverRexPrintsAroundIt() {
+        let output = "zprofile says hi\n" + #"{"ok": true, "session_id" : "S-1", "label": "frag-1"}"# + "\nbye\n"
+        #expect(Rex.sessionID(in: output) == "S-1")
+        #expect(Rex.sessionID(in: "no session here") == nil)
+    }
+
+    @Test func theAppClientIsTheConnectedApp() {
+        let output = """
+            zprofile says hi
+            {"clients": [
+              {"client_id": "cli", "connection_state": "connected", "info": {"kind": "cli"}},
+              {"client_id": "old", "connection_state": "disconnected", "info": {"kind": "app"}},
+              {"client_id": "app", "connection_state": "connected", "info": {"kind": "app"}}
+            ]}
+            """
+        #expect(Rex.appClientID(in: output) == "app")
+        #expect(Rex.appClientID(in: #"{"clients": []}"#) == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func rexsOutputIsReadWhileItRunsSoAFullPipeCantStallIt() throws {
+        let result = try Rex.run(["sh", "-c", "yes | head -c 200000"])
+        #expect(result.status == 0)
+        #expect(result.output.utf8.count == 200_000)
     }
 }
 
@@ -690,7 +684,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.first?.program == URL(filePath: "/cache/yours/cowork/action"))
     }
 
-    /// Two actions that are on can't share a chord: the earlier keeps it and the later says why it is off.
     @Test func aChordClashTurnsTheLaterActionOffWithTheReason() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+control+return"), found("standup", chord: "cmd+control+return")],
@@ -766,8 +759,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.first?.problem == nil)
     }
 
-    /// An action is drawn with the icon it names; a manifest from before icons gets its kind's, and one still
-    /// building gets a run's bolt.
     @Test func anActionsIconIsItsOwnElseItsKinds() {
         var named = found("rex", type: "launch")
         named.build = .built(Manifest(name: "Rex", chord: "cmd+r", type: "launch", icon: "terminal"))
@@ -812,14 +803,13 @@ private func bytes(_ parts: String...) -> Data {
         #expect(verbs.allSatisfy { byID["run"]?.appToBringForward(after: $0) == nil })
     }
 
-    /// The Actions view records a new chord only when nobody else has it.
     @Test func aChordsOwnerIsAReservedNameOrAnotherActionThatIsOn() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+r"), found("standup", chord: "cmd+u")],
             choices: ["standup": ActionChoice(on: false)])
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+r")!, among: actions, except: "standup") == "Remind")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+r")!, among: actions, except: "remind") == nil)
-        #expect(ActionCatalog.owner(of: KeyCombo("cmd+u")!, among: actions, except: "remind") == nil)  // off
+        #expect(ActionCatalog.owner(of: KeyCombo("cmd+u")!, among: actions, except: "remind") == nil, "standup is off")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+k")!, among: actions, except: "remind") == "the kickoff list")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+return")!, among: actions, except: "remind") == "keep")
     }
@@ -868,7 +858,6 @@ private func bytes(_ parts: String...) -> Data {
             ])
     }
 
-    /// Any change to the compiler, the library or the action's own source means a rebuild.
     @Test func theStampChangesWithAnythingTheProgramIsBuiltFrom() {
         let stamp = ActionBuild.stamp(compiler: "swift 6.0", sources: ["lib", "action"])
         #expect(stamp == ActionBuild.stamp(compiler: "swift 6.0", sources: ["lib", "action"]))
@@ -889,5 +878,11 @@ private func bytes(_ parts: String...) -> Data {
         #expect(ActionBuild.manifest(in: output) == Manifest(name: "Remind", chord: "cmd+r", type: "run"))
         #expect(ActionBuild.manifest(in: "error: no such file") == nil)
         #expect(ActionBuild.manifest(in: "{not json}") == nil)
+    }
+
+    @Test func titlesAreReadThroughLoginShellNoise() {
+        let output = "zprofile says hi\n" + #"{"titles":{"a":"Login bug","b":null}}"# + "\n"
+        #expect(ActionBuild.titles(in: output) == ["a": "Login bug", "b": nil])
+        #expect(ActionBuild.titles(in: "no json here") == nil)
     }
 }

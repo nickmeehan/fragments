@@ -1,51 +1,34 @@
 import Foundation
 import Observation
 
-/// The panel's whole state machine: capture → keep, launch or ⌘K; list → filter, open, attach, title, trash or ⌘,;
-/// detail → edit; Actions → on/off, rebind, settings; update → install. Pure state plus `Command`s for the app shell to perform, so every
-/// path runs under `swift test`.
 @MainActor @Observable
 public final class AppModel {
     public enum Mode: Equatable, Sendable {
         case capture
         case list
         case detail(Fragment.ID)
-        /// ⌘K in capture: every kickoff that is on, filtered as you type. The draft waits.
         case kickoffs
-        /// ⌘, in the list: every action, on or off.
         case actions
-        /// ↩ on an action: the settings it declares.
         case actionSettings(String, dictation: Bool = false)
-        /// ↩ on an action that didn't compile: why.
         case actionProblem(String, dictation: Bool = false)
-        /// The menu's Update item: what changed since your version; ↩ installs it.
         case update
     }
 
-    /// What the shell does after a keystroke.
     public enum Command: Equatable, Sendable {
-        /// Not ours. Pass the event on, e.g. typing into the editor.
         case ignored
         case handled
         case close
         case startDictation
-        /// Run an action's program on a saved fragment: `start`, or `attach` to a launch.
         case start(ActionRun)
-        /// Tell a launch action its fragment's new title, staying in the list.
         case retitle(ActionRun)
-        /// Tell a launch action its fragment is in the Trash, so it stops the session, staying in the list.
         case end(ActionRun)
-        /// Store one edit to an action's choices.
         case choose(String, ActionChoice.Change, dictation: Bool = false)
         case chooseDictation(String, on: Bool)
-        /// Show the folder your actions live in.
         case revealActions
         case revealDictation
-        /// Download the update and put it in place of this app, then relaunch. `installFailed` says when it can't.
         case install(Update)
     }
 
-    /// One row of ⌘K.
     public struct Kickoff: Equatable, Sendable {
         public var id: String
         public var name: String
@@ -53,13 +36,10 @@ public final class AppModel {
         public var icon: String
     }
 
-    /// Built in: ⌘↩ keeps the thought and does nothing else.
     public static let keep = "keep"
     public static let kickoffsChord = KeyCombo(modifiers: .command, key: "k")
     public static let actionsChord = KeyCombo(modifiers: .command, key: ",")
-    /// ⌘1…⌘9 open the list's first nine rows, the way ⌘-number picks a tab.
     public static let jumpChords = (1...9).map { KeyCombo(modifiers: .command, key: "\($0)") }
-    /// The list's commands are ⌘ chords, since its letters go to the filter.
     public static let newChord = KeyCombo(modifiers: .command, key: "n")
     public static let titleChord = KeyCombo(modifiers: .command, key: "t")
     public static let trashChord = KeyCombo(modifiers: .command, key: "d")
@@ -68,49 +48,37 @@ public final class AppModel {
     public var draft = ""
     public private(set) var fragments: [Fragment] = []
     public private(set) var selection = 0
-    /// Every action found, on or off; the shell refreshes it when capture opens.
     public var actions: [ActionInfo] = []
     public let store: FragmentStore
 
     public private(set) var kickoffFilter = ""
     public private(set) var kickoffSelection = 0
     public private(set) var actionSelection = 0
-    /// r was pressed on the selected action: the next ⌘ chord rebinds it.
     public private(set) var isRecording = false
-    /// Why the chord just pressed while recording can't be used.
     public private(set) var recordingProblem: String?
     public private(set) var settingSelection = 0
-    /// ↩ on a text or folder setting: typing goes into `settingDraft` until ↩ saves it or esc drops it.
     public private(set) var isEditingSetting = false
     public var settingDraft = ""
-    /// ⌘T in the list: typing goes into `titleDraft` until ↩ saves it on the selected fragment or esc drops it.
     public private(set) var isTitling = false
     public var titleDraft = ""
-    /// What's typed in the list's filter field; it narrows `shown`.
     public private(set) var listFilter = ""
-    /// The update the update view shows.
     public private(set) var update: Update?
-    /// ↩ was pressed in the update view and the install hasn't failed: the app relaunches when it's done.
     public private(set) var isInstalling = false
-    /// Why the last install stopped; ↩ tries again.
     public private(set) var updateProblem: String?
 
     public init(store: FragmentStore) {
         self.store = store
     }
 
-    /// The capture footer: keep, each action that is on, ⌘K, esc.
     public var captureHints: [String] {
         captureHints(actionLimit: nil)
     }
 
-    /// The footer with only the first `actionLimit` actions, for when they don't all fit; ⌘K lists the rest.
     public func captureHints(actionLimit: Int?) -> [String] {
         let hints = actions.filter { $0.on && !$0.isDictation }.map(\.hint)
         return ["⌘↩ keep"] + hints.prefix(actionLimit ?? hints.count) + ["⌘K all", "esc discard"]
     }
 
-    /// What ⌘K offers: every action that is on, narrowed to names containing the filter.
     public var kickoffs: [Kickoff] {
         let all = actions.compactMap { action -> Kickoff? in
             guard action.on, let chord = action.chord, action.kind != nil else { return nil }
@@ -120,8 +88,6 @@ public final class AppModel {
         return all.filter { $0.name.localizedCaseInsensitiveContains(kickoffFilter) }
     }
 
-    /// The list as drawn: every fragment, or only those whose title or text contains the filter. `selection` points
-    /// into this.
     public var shown: [Fragment] {
         guard !listFilter.isEmpty else { return fragments }
         return fragments.filter {
@@ -130,7 +96,6 @@ public final class AppModel {
         }
     }
 
-    /// The icon on a fragment's row: a note, or the icon of the action ↩ comes back to (a launch's, if it's gone).
     public func icon(for fragment: Fragment) -> String {
         guard fragment.session != nil else { return "note.text" }
         return action(fragment.action)?.icon ?? ActionType.launch.icon
@@ -169,44 +134,34 @@ public final class AppModel {
         fragments = (try? store.all()) ?? []
     }
 
-    /// Opens the update view on `update`. A problem from an install that failed while the panel was shut stays shown.
     public func showUpdate(_ update: Update) {
         self.update = update
         mode = .update
     }
 
-    /// The install `.install` started stopped; the update view says why.
     public func installFailed(_ problem: String) {
         isInstalling = false
         updateProblem = problem
     }
 
-    /// The ⌘K filter field writes here; a new filter starts again at the top.
     public func setKickoffFilter(_ text: String) {
         kickoffFilter = text
         kickoffSelection = 0
     }
 
-    /// The list's filter field writes here; a new filter starts again at the top.
     public func setListFilter(_ text: String) {
         guard text != listFilter else { return }
         listFilter = text
         selection = 0
     }
 
-    /// A launch action answered its start, or an attach: keep the session on the fragment, so ↩ in the list comes back
-    /// to it. An attach that found the same session changes nothing.
     public func started(_ id: Fragment.ID, session: Session) {
-        // ponytail: reads the whole folder to find one file; a lookup by id if the folder ever gets large
-        guard var fragment = (try? store.all())?.first(where: { $0.id == id }), fragment.session != session else {
-            return
-        }
+        guard var fragment = store.fragment(id), fragment.session != session else { return }
         fragment.session = session
         try? store.save(fragment)
         if mode == .list { reload() }
     }
 
-    /// What the shell asks when the list opens: each launch action, with every fragment it started, for `titles`.
     public var titleRuns: [TitlesRun] {
         actions.filter { $0.kind == .launch }.compactMap { action in
             let launched = fragments.filter { $0.action == action.id && $0.session != nil }
@@ -216,8 +171,6 @@ public final class AppModel {
         }
     }
 
-    /// A launch action answered `titles` for `asked`: saves each title that changed where the session runs, unless
-    /// you retitled that fragment here since the question went out.
     public func adoptTitles(_ titles: [Fragment.ID: String?], asked: [Fragment]) {
         let saved = (try? store.all()) ?? []
         var changed = false
@@ -247,7 +200,6 @@ public final class AppModel {
         }
     }
 
-    /// Saves the draft as a fragment. Nil when there is nothing worth saving.
     @discardableResult
     public func commit(action: String) -> Fragment? {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -258,8 +210,6 @@ public final class AppModel {
         return fragment
     }
 
-    // MARK: Capture and ⌘K
-
     private func handleCapture(_ key: Key) -> Command {
         switch key {
         case .escape:
@@ -268,7 +218,6 @@ public final class AppModel {
             commit(action: AppModel.keep)
             return .close
         case .enter(let modifiers) where modifiers.contains(.command):
-            // A ⌘↩ chord no action owns is swallowed: the draft stays put and AppKit gets nothing to beep at.
             return start(KeyCombo(modifiers: modifiers, key: "return")) ?? .handled
         case .command(AppModel.kickoffsChord):
             kickoffFilter = ""
@@ -276,7 +225,6 @@ public final class AppModel {
             mode = .kickoffs
             return .handled
         case .command(let chord):
-            // Any other ⌘ chord no action owns belongs to the editor: ⌘A, ⌘V…
             return start(chord) ?? .ignored
         default:
             return .ignored
@@ -299,13 +247,11 @@ public final class AppModel {
         case .enter:
             break
         default:
-            return .ignored  // typing goes to the filter
+            return .ignored
         }
         return .handled
     }
 
-    /// Saves the draft for the action that is on for this chord and has the shell run it. Nil when no action
-    /// owns the chord.
     private func start(_ chord: KeyCombo) -> Command? {
         actions.first { $0.on && $0.chord == chord }.map { start($0) }
     }
@@ -318,8 +264,6 @@ public final class AppModel {
                 name: action.name, program: action.program, input: input, returnsSession: action.kind == .launch,
                 appToBringForward: action.appToBringForward(after: .start)))
     }
-
-    // MARK: List and detail
 
     private func handleList(_ key: Key) -> Command {
         switch key {
@@ -349,16 +293,14 @@ public final class AppModel {
         case .command(AppModel.trashChord):
             return trashSelected()
         case .command(let chord):
-            // Any other ⌘ chord belongs to the filter field: ⌘A, ⌘V…
             guard let index = AppModel.jumpChords.firstIndex(of: chord) else { return .ignored }
             return open(index)
         default:
-            return .ignored  // typing goes to the filter field
+            return .ignored
         }
         return .handled
     }
 
-    /// Esc and every ⌘↩ chord save the edit and return to the list; the editor has no other use for them.
     private func handleDetail(_ key: Key, id: Fragment.ID) -> Command {
         switch key {
         case .escape: break
@@ -378,8 +320,6 @@ public final class AppModel {
         selection = min(max(selection + delta, 0), max(shown.count - 1, 0))
     }
 
-    /// A launched fragment goes back to what it started; anything else opens in the editor, including a launch
-    /// whose action is gone.
     private func open(_ index: Int) -> Command {
         guard shown.indices.contains(index) else { return .handled }
         let fragment = shown[index]
@@ -399,27 +339,23 @@ public final class AppModel {
             isTitling = false
             return retitleSelected()
         default:
-            return .ignored  // typing goes to the field
+            return .ignored
         }
     }
 
-    /// Saves the draft as the selected fragment's title; an empty one clears it. A launched fragment's action hears
-    /// about it, so Rex can rename the session.
     private func retitleSelected() -> Command {
         guard shown.indices.contains(selection) else { return .handled }
         var fragment = shown[selection]
-        // One line, because the title is a line of the front matter.
-        let title = titleDraft.components(separatedBy: .newlines).joined(separator: " ")
+        let oneLineTitle = titleDraft.components(separatedBy: .newlines).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
-        fragment.title = title.isEmpty ? nil : title
+        fragment.title = oneLineTitle.isEmpty ? nil : oneLineTitle
         guard fragment.title != shown[selection].title else { return .handled }
         try? store.save(fragment)
         reload()
-        selection = min(selection, max(shown.count - 1, 0))  // the new title may no longer match the filter
+        selection = min(selection, max(shown.count - 1, 0))
         return launchRun(.retitle, fragment).map { .retitle($0) } ?? .handled
     }
 
-    /// `verb` for the launch action that started `fragment`; nil when it started nothing or its action is gone.
     private func launchRun(_ verb: ActionVerb, _ fragment: Fragment) -> ActionRun? {
         guard fragment.session != nil,
             let action = actions.first(where: { $0.id == fragment.action && $0.kind == .launch })
@@ -430,8 +366,6 @@ public final class AppModel {
             appToBringForward: action.appToBringForward(after: verb))
     }
 
-    /// Moves the selected fragment to the Trash. A launched one's action hears about it, so Rex can stop the session;
-    /// one that stayed put (the file couldn't be moved) keeps its session.
     private func trashSelected() -> Command {
         guard shown.indices.contains(selection) else { return .handled }
         let fragment = shown[selection]
@@ -442,14 +376,11 @@ public final class AppModel {
         return launchRun(.end, fragment).map { .end($0) } ?? .handled
     }
 
-    /// Empties the filter, keeping the fragment it had highlighted selected in the whole list.
     private func clearFilter() {
         let id = shown.indices.contains(selection) ? shown[selection].id : nil
         listFilter = ""
         selection = fragments.firstIndex { $0.id == id } ?? 0
     }
-
-    // MARK: ⌘, Actions
 
     private func handleActions(_ key: Key) -> Command {
         switch key {
@@ -489,7 +420,6 @@ public final class AppModel {
         return .handled
     }
 
-    /// Only a ⌘ chord can bind. One that is taken says by whom and waits for another; esc keeps the old one.
     private func handleRecording(_ key: Key) -> Command {
         let chord: KeyCombo
         switch key {
@@ -518,8 +448,6 @@ public final class AppModel {
         actionSelection = min(max(actionSelection + delta, 0), max(actions.count - 1, 0))
     }
 
-    // MARK: An action's settings
-
     private func settings(of id: String, dictation: Bool) -> (ActionInfo, [SettingSpec])? {
         guard let action = action(id, dictation: dictation), let specs = action.manifest?.settings else { return nil }
         return (action, specs)
@@ -527,7 +455,7 @@ public final class AppModel {
 
     private func handleSettings(_ key: Key, id: String, dictation: Bool) -> Command {
         guard let (action, specs) = settings(of: id, dictation: dictation) else {
-            mode = .actions  // it stopped compiling while its settings were open
+            mode = .actions
             return .handled
         }
         switch key {
@@ -571,11 +499,10 @@ public final class AppModel {
             else { return .handled }
             return choose(action, specs[settingSelection], settingDraft)
         default:
-            return .ignored  // typing goes to the field
+            return .ignored
         }
     }
 
-    /// A value equal to the action's default is stored as unset, so a later change to the default reaches you.
     private func choose(_ action: ActionInfo, _ spec: SettingSpec, _ value: String) -> Command {
         .choose(
             action.id, .setting(key: spec.key, value: value == spec.defaultValue ? nil : value),
@@ -591,9 +518,6 @@ public final class AppModel {
         return .handled
     }
 
-    // MARK: Update
-
-    /// ↩ installs once; another ↩ while it runs does nothing. Esc shuts the panel and leaves the install running.
     private func handleUpdate(_ key: Key) -> Command {
         switch key {
         case .escape:

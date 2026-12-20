@@ -106,7 +106,6 @@ public enum ActionWire {
     }
 }
 
-/// The `main` every action gets from its protocol: reads the verb and the input, calls the action, reports.
 enum ActionProgram {
     struct Failure: Error, CustomStringConvertible {
         var description: String
@@ -121,8 +120,6 @@ enum ActionProgram {
             settings: Settings.specs(of: A()))
     }
 
-    /// Answers one verb. Pure apart from `perform` and `titles`, so tests drive it without a process. Each returns
-    /// what to print, if anything; `titles` answers its verb with every fragment at once.
     static func respond<A: Action>(
         to verb: String?, input: () -> Data, as action: A.Type, type: ActionType,
         titles: ((A, [Fragment]) throws -> Data)? = nil, perform: (A, ActionVerb, Fragment) throws -> Data?
@@ -177,8 +174,6 @@ enum ActionProgram {
         }
     }
 
-    /// A launch's verbs: `start` prints the session it began, `attach` the session to keep, `retitle` passes on a new
-    /// title, `end` stops the session of a trashed fragment.
     static func launch<A: LaunchAction>(_ action: A, _ verb: ActionVerb, _ fragment: Fragment) throws -> Data? {
         if verb == .start { return try ActionWire.encoder.encode(LaunchResult(session: action.start(fragment))) }
         guard let session = fragment.session else {
@@ -188,12 +183,11 @@ enum ActionProgram {
         case .attach: return try ActionWire.encoder.encode(LaunchResult(session: action.attach(fragment, to: session)))
         case .retitle: try action.retitle(fragment, in: session)
         case .end: try action.end(fragment, in: session)
-        case .start, .titles: break  // start is answered above, titles by `titles` with every fragment at once
+        case .start, .titles: break
         }
         return nil
     }
 
-    /// `titles` for every fragment the action launched, as one answer.
     static func titles<A: LaunchAction>(_ action: A, _ fragments: [Fragment]) throws -> Data {
         try ActionWire.encoder.encode(TitlesResult(titles: action.titles(of: fragments)))
     }
@@ -220,7 +214,6 @@ enum ActionProgram {
         }
     }
 
-    /// Hands a link to the app that answers its scheme.
     static func open(_ url: URL, background: Bool = false) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/open")

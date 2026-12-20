@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# PostToolUse (Bash): after `gh pr create`, attach the audit ledger to the PR as a comment and rotate it.
 set -uo pipefail
 input=$(cat)
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"

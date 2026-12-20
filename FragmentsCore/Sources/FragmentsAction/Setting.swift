@@ -95,9 +95,6 @@ extension Optional: SettingValue where Wrapped == String {
     public static var canBeUnset: Bool { true }
 }
 
-// MARK: Filling them in
-
-/// A class, so the library can fill in a setting it found by reflection without the action being mutable.
 final class SettingStorage {
     let label: String
     let kind: SettingKind
@@ -129,7 +126,6 @@ protocol DeclaredSetting {
 }
 
 enum Settings {
-    /// Each `@Setting` property on the action, named after its property.
     static func declared(on action: Any) -> [(key: String, storage: SettingStorage)] {
         Mirror(reflecting: action).children.compactMap { child in
             guard let label = child.label, let setting = child.value as? any DeclaredSetting else { return nil }
@@ -145,7 +141,6 @@ enum Settings {
         }
     }
 
-    /// Gives each declared setting its stored value. Keys the action no longer declares are ignored.
     static func fill(_ action: Any, from values: [String: String]) {
         for (key, storage) in declared(on: action) {
             storage.value = values[key]

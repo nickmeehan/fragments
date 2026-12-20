@@ -1,5 +1,3 @@
-# XcodeGen spec — the source of truth for Fragments.xcodeproj (generated, git-ignored).
-# `bin/setup` regenerates it; never hand-edit the .xcodeproj.
 name: Fragments
 options:
   bundleIdPrefix: tech.meehan
@@ -12,9 +10,6 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Ad-hoc until an Apple ID is signed into Xcode. Then: CODE_SIGN_STYLE Automatic,
-    # CODE_SIGN_IDENTITY "Apple Development", DEVELOPMENT_TEAM <team id> for a stable
-    # identity (docs/decisions.md).
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
@@ -27,8 +22,6 @@ targets:
     platform: macOS
     sources:
       - path: Fragments
-      # Shipped as source: the app compiles the action library and the bundled actions with the user's swiftc,
-      # the same way it compiles theirs (FragmentsCore/Sources/FragmentsCore/ActionBuild.swift).
       - path: FragmentsCore/Sources/FragmentsAction
         type: folder
         buildPhase: resources
@@ -68,7 +61,6 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-        # XCTAssert autoclosures are nonisolated; XCUI APIs are @MainActor. Swift 5 mode keeps UI tests readable.
         SWIFT_VERSION: "5.0"
 schemes:
   Fragments:

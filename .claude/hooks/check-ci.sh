@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Stop hook: "done means green," enforced. If source changed since the last green run, run bin/ci;
-# a red build blocks the stop and injects the failures.
 set -uo pipefail
 input=$(cat)
 echo "$input" | grep -Eq '"stop_hook_active": *true' && exit 0
@@ -11,7 +9,6 @@ watched=(Fragments FragmentsCore FragmentsUITests project.yml bin .swift-format)
 
 marker=tmp/.ci_green
 if [ -f "$marker" ]; then
-  # ponytail: mtime check misses pure deletions; the next full bin/ci catches those.
   changed=$(find "${watched[@]}" -type f -newer "$marker" 2>/dev/null | grep -v '/\.build/' | head -1)
   [ -z "$changed" ] && exit 0
 elif [ -z "$(git status --porcelain -- "${watched[@]}" 2>/dev/null)" ]; then

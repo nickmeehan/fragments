@@ -1,36 +1,14 @@
 #!/usr/bin/env bash
-# Draws every screen the app has with the app's own SwiftUI, from the fragments and actions in fixtures/: the panel's
-# modes and their variants, the menu bar item's menu, the Settings window. The real screens, for Nick, an agent or CI
-# to look at, and a check that the pictures leave no branch of view code undrawn.
-#   bin/renders                 tmp/renders/head/*.png, renders.json, summary.md and variants.md (the variant map)
-#   bin/renders --against REF   also tmp/renders/base/*.png from REF (a worktree, built there), every screen's answer
-#                               (no change, changed, net new, removed) and tmp/renders/report/, the report with its
-#                               pictures
-# Same machine, same fixtures: a screen nobody changed comes out identical (to a grey level), so a difference is the
-# change. Fails, after writing all of the above, when the tour stopped early or a branch of view code ran for no
-# picture.
-#
-# Both of those run every stage in turn. CI runs the stages on different machines, and hands what each one made to
-# the next:
-#   bin/renders build                    this branch's app, built to count every region of code that runs
-#   bin/renders tour                     that app's pictures and what had run by each: head/ and coverage/
-#   bin/renders base REF                 REF's pictures: base/
-#   bin/renders report [--against REF]   the answers, the variant map and the report, from head/, coverage/ and base/
-# Needs a logged-in desktop; keeps the display awake itself (asleep, every image is blank).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 out=$root/tmp/renders
 usage="usage: bin/renders [--against REF | build | tour | base REF | report [--against REF]]"
-caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
+caffeinate -du -w $$ > /dev/null 2>&1 &
 
-# Builds the tree in $1. With "counted" in $2 the build counts every region of code that runs (llvm's coverage). No
-# index: nothing reads one, and CI keeps the build folder from one run to the next. No cache of the SDK's file system:
-# a fresh Mac makes it anew for every build.
 build() {
   local tree=$1 settings=()
   if [ "${2:-}" = counted ]; then
-    # Without the debug dylib the app's code is in the app's own binary: one image, one set of counters.
     settings=(OTHER_SWIFT_FLAGS='$(inherited) -profile-generate -profile-coverage-mapping'
       OTHER_LDFLAGS='$(inherited) -fprofile-instr-generate' ENABLE_DEBUG_DYLIB=NO)
   fi
@@ -39,8 +17,6 @@ build() {
     COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO ${settings[@]+"${settings[@]}"})
 }
 
-# Tours the app built in the tree in $1 and leaves its pictures in $2. With a folder in $3, an app built to count
-# leaves there the counters as they stood at each picture.
 tour() {
   local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures profile=()
   local app=$tree/build/DerivedData/Build/Products/Debug/Fragments.app
@@ -48,47 +24,39 @@ tour() {
   if [ -n "$coverage" ]; then
     rm -rf "$coverage"
     mkdir -p "$coverage"
-    # %c keeps the file in step with the counters while the app runs, so the tour can copy it at any picture.
-    profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw%c")
+    local continuous_mode=%c
+    profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw$continuous_mode")
   fi
-  # One fixed path for both renders, so what a broken action's compiler prints matches too.
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
   cp -R "$root/fixtures" "$fixtures"
-  # Choices in memory and no rex: rendering never touches a preference or starts a session. A caret that doesn't
-  # blink, and overlay scroll bars (a runner has no trackpad, so it draws legacy ones that vary by a pixel or two),
-  # keep every screen identical from one render to the next.
-  open -n -W --env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 \
-    --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
-    ${profile[@]+"${profile[@]}"} "$app" \
-    --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
-    -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1
-  # The report says what a tour that stopped early means for its pictures, and fails the run.
+  local no_side_effects=(--env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1
+    --env FRAGMENTS_NO_DICTATION=1 --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json")
+  local same_pixels_every_run=(-AppleShowScrollBars WhenScrolling
+    -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1)
+  open -n -W "${no_side_effects[@]}" ${profile[@]+"${profile[@]}"} "$app" \
+    --args --snapshot "$into" "${same_pixels_every_run[@]}"
   if [ -e "$into/error.txt" ]; then cat "$into/error.txt" >&2; fi
 }
 
-# Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
-# Read while the tour goes on, each copy once the one after it is there: until then a checkpoint's copy may still be
-# replaced by the next. Once the file in $2 says the tour has ended, the last copy too.
 export_coverage() {
-  local folder=$1 ended=$2 number=0 copy
+  local folder=$1 tour_ended=$2 number=0 copy
   local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments
   while :; do
     copy=$(compgen -G "$folder/$(printf %03d "$number")-*.profraw" || true)
-    if [ -n "$copy" ] && { compgen -G "$folder/$(printf %03d $((number + 1)))-*.profraw" > /dev/null || [ -e "$ended" ]; }
+    if [ -n "$copy" ] && { compgen -G "$folder/$(printf %03d $((number + 1)))-*.profraw" > /dev/null || [ -e "$tour_ended" ]; }
     then
       xcrun llvm-profdata merge "$copy" -o "$folder/tour.profdata"
       xcrun llvm-cov export -instr-profile "$folder/tour.profdata" "$binary" | xcrun swift-demangle > "${copy%.profraw}.json"
       number=$((number + 1))
-    elif [ -e "$ended" ]; then
-      return 0  # a tour that stopped before its first picture left none
+    elif [ -e "$tour_ended" ]; then
+      return 0
     else
       sleep 0.2
     fi
   done
 }
 
-# Says where the run has got to.
 stage() { echo "▸ $1"; }
 
 build_head() {
@@ -97,41 +65,38 @@ build_head() {
 }
 
 tour_head() {
-  local ended=$out/toured reading status=0
+  local tour_ended=$out/toured reading status=0
   stage "Tour this branch: a picture of every screen, and what had run by each, read as it goes"
-  rm -rf "$out/coverage" "$ended"
-  export_coverage "$out/coverage" "$ended" &
+  rm -rf "$out/coverage" "$tour_ended"
+  export_coverage "$out/coverage" "$tour_ended" &
   reading=$!
   tour "$root" "$out/head" "$out/coverage" || status=$?
-  touch "$ended"
+  touch "$tour_ended"
   stage "Read the last picture's counters"
   wait "$reading"
-  rm -f "$ended"
+  rm -f "$tour_ended"
   return "$status"
 }
 
-# $1 is the ref the base is: built in a worktree, toured from this branch's fixtures.
 tour_base() {
-  local tree=$out/base-tree
+  local ref=$1 tree=$out/base-tree
   stage "Build the base and tour it from the same fixtures"
   git worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
-  git worktree add --detach --quiet "$tree" "$1"
+  git worktree add --detach --quiet "$tree" "$ref"
   build "$tree"
   tour "$tree" "$out/base"
   git worktree remove --force "$tree"
 }
 
-# $1 is what base/ was drawn from, or nothing when there is no base.
 report() {
-  if [ -z "$1" ]; then rm -rf "$out/base" "$out/report"; fi  # nothing to compare leaves neither behind
+  local base_ref=$1 status=0
+  if [ -z "$base_ref" ]; then rm -rf "$out/base" "$out/report"; fi
   stage "Give every screen its answer, match every branch of view code to a picture, write the report"
-  local status=0
-  ruby "$root/renders/report.rb" "$out" ${1:+--against "$1"} || status=$?
+  ruby "$root/renders/report.rb" "$out" ${base_ref:+--against "$base_ref"} || status=$?
   stage "Pass only if the tour finished and every branch has a picture"
   return $status
 }
 
-# The ref after --against in the arguments, or nothing.
 against() {
   case "${1:-}" in
     "") ;;

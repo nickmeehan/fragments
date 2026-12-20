@@ -33,7 +33,7 @@ public protocol LaunchAction: Action {
     func start(_ fragment: Fragment) throws -> Session
     /// Returns the session to keep: the same one, or the one it opened in its place.
     func attach(_ fragment: Fragment, to session: Session) throws -> Session
-    /// t in the list gave the fragment a new title, or took it away. Does nothing unless you write it.
+    /// ⌘T in the list gave the fragment a new title, or took it away. Does nothing unless you write it.
     func retitle(_ fragment: Fragment, in session: Session) throws
     /// The list opened: by fragment id, the title each one's session has now, nil for one with no name of its own.
     /// Leave out any you can't tell about; Fragments saves the titles that changed. Nothing unless you write it.
@@ -100,8 +100,6 @@ public enum ActionType: String, Codable, Sendable {
     }
 }
 
-// MARK: Entry points
-
 extension OpenAction {
     public static var icon: String { ActionType.open.icon }
 
@@ -143,7 +141,6 @@ extension String {
 }
 
 extension CharacterSet {
-    /// RFC 3986's unreserved characters: the only ones every query decoder leaves alone.
     fileprivate static let unreserved = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 }
