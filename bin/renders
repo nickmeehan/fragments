@@ -25,7 +25,8 @@ usage="usage: bin/renders [--against REF | build | tour | base REF | report [--a
 caffeinate -du -w $$ > /dev/null 2>&1 &  # until this script exits
 
 # Builds the tree in $1. With "counted" in $2 the build counts every region of code that runs (llvm's coverage). No
-# index: nothing reads one, and CI keeps the build folder from one run to the next.
+# index: nothing reads one, and CI keeps the build folder from one run to the next. No cache of the SDK's file system:
+# a fresh Mac makes it anew for every build.
 build() {
   local tree=$1 settings=()
   if [ "${2:-}" = counted ]; then
@@ -35,7 +36,7 @@ build() {
   fi
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
-    COMPILER_INDEX_STORE_ENABLE=NO ${settings[@]+"${settings[@]}"})
+    COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO ${settings[@]+"${settings[@]}"})
 }
 
 # Tours the app built in the tree in $1 and leaves its pictures in $2. With a folder in $3, an app built to count
