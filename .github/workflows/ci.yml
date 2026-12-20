@@ -48,7 +48,7 @@ jobs:
           path: FragmentsCore/.build
           sources: ${{ hashFiles('FragmentsCore/**', 'bin/ci') }}
       - run: bin/ci mtimes core
-      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.kept.outputs.path }}
@@ -97,7 +97,7 @@ jobs:
             build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions FragmentsCore/Actions
             FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction fixtures/actions fixtures/dictation
       # After the hand-down, and on main only: the UI Macs wait for this job to end.
-      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.kept.outputs.path }}
@@ -238,7 +238,7 @@ jobs:
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
-      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.kept.outputs.path }}
