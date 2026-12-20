@@ -236,7 +236,11 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["say hello"].appears(within: 5))
         XCTAssertTrue(
             app.staticTexts["approve Bash: ls"].appears(within: 10), "the row should say what Claude waits on")
-        XCTAssertTrue(app.descendants(matching: .any)["needs-you"].exists, "and mark it as needing you")
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == 'sign' AND label == 'Needs you'")
+            )
+            .firstMatch.exists, "and mark it as needing you")
         XCTAssertTrue(waitForFile("rex-watch.log", containing: "events --all --json"), "Rex's events are watched")
         app.typeKey("t", modifierFlags: .command)
         XCTAssertTrue(app.textFields["title"].appears(within: 3))
@@ -256,6 +260,57 @@ final class CaptureFlowTests: XCTestCase {
         app = launch(arguments: ["--list"])
         XCTAssertTrue(app.staticTexts["Renamed in Rex"].appears(within: 10), "Rex's name should come back")
         XCTAssertTrue(waitForFile(file, containing: "title: Renamed in Rex"), "and be saved as the title")
+    }
+
+    /// Every row ends at one right edge, and a dot is the last thing in its row. Each dot a row shows, whichever
+    /// state it stands for, now or later, is a `sign`: each sits at that edge with the row's words to its left.
+    func testEveryDotSitsAtTheRightEdgeOfItsRow() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "---\nid: 20260101-000000-0000\naction: keep\n---\n\na plain note\n"
+            .write(to: folder.appending(path: "20260101-000000-0000.md"), atomically: true, encoding: .utf8)
+        let launches = [
+            ("waits on you", #"{"state": "blocked", "kind": "permission", "msg": "approve Bash: ls"}"#),
+            ("works quietly", #"{"state": "working"}"#),
+            ("works and says so", #"{"state": "working", "msg": "reading the tests"}"#),
+        ]
+        var statuses = ""
+        for (index, (text, record)) in launches.enumerated() {
+            let id = "20260101-00000\(index + 1)-0000"
+            let session = "session: session:\(index + 1)\nresume: 00000000-0000-4000-8000-00000000000\(index + 1)"
+            try "---\nid: \(id)\naction: rex\n\(session)\n---\n\n\(text)\n"
+                .write(to: folder.appending(path: "\(id).md"), atomically: true, encoding: .utf8)
+            statuses += "session:\(index + 1)) echo '{\"records\": [\(record)]}' ;;\n"
+        }
+        try """
+        case "$1 $2" in
+        "block ls") echo '{"blocks": [{"block_id": "block:1"}]}' ;;
+        "block call")
+          case "$4" in
+          \(statuses)  esac ;;
+        "session ls") echo '{"sessions": []}' ;;
+        "events --all") sleep 30 ;;
+        esac
+        """.write(to: folder.appending(path: "rex"), atomically: true, encoding: .utf8)
+
+        let app = launchList(listing: "Rex")
+        XCTAssertTrue(app.staticTexts["approve Bash: ls"].appears(within: 10), "the launches should report")
+        XCTAssertTrue(app.staticTexts["reading the tests"].appears(within: 10))
+        let dots = app.descendants(matching: .any).matching(identifier: "sign")
+        XCTAssertEqual(dots.count, 3, "a dot for each launch that needs you or works")
+        let rows = app.descendants(matching: .any).matching(identifier: "row").allElementsBoundByIndex
+        XCTAssertEqual(rows.count, 4)
+        let ends = rows.map { $0.descendants(matching: .any).allElementsBoundByIndex.map(\.frame.maxX).max() ?? 0 }
+        let edge = try XCTUnwrap(ends.max())
+        for (row, end) in zip(rows, ends) {
+            XCTAssertEqual(end, edge, accuracy: 1, "every row ends at the right edge: \(row.debugDescription)")
+            for dot in row.descendants(matching: .any).matching(identifier: "sign").allElementsBoundByIndex {
+                XCTAssertEqual(dot.frame.maxX, edge, accuracy: 1, "\(dot.label) sits at the right edge")
+                for other in row.descendants(matching: .any).allElementsBoundByIndex where other.identifier != "sign" {
+                    XCTAssertLessThanOrEqual(
+                        other.frame.maxX, dot.frame.minX + 1, "\(other.label) comes before \(dot.label) in its row")
+                }
+            }
+        }
     }
 
     // MARK: Actions

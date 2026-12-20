@@ -135,8 +135,6 @@ private struct Row: View {
     let selected: Bool
     /// Set while ⌘T edits this row's title.
     let title: Binding<String>?
-    /// How it shows that its launch is working; nil says it in words. Only `WorkingOptions` sets one, for now.
-    var working: WorkingIndicator.Style? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -164,24 +162,16 @@ private struct Row: View {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
             }
             Spacer()
-            if let report, let words = report.words {
+            if let report, report.words != nil || report.sign != nil {
                 HStack(spacing: 5) {
-                    if report.state == .needsYou {
-                        Circle()
-                            .fill(.orange)
-                            .frame(width: 7, height: 7)
-                            .accessibilityElement()
-                            .accessibilityLabel("Needs you")
-                            .accessibilityIdentifier("needs-you")
-                    }
-                    if report.state == .working, let working { WorkingIndicator(style: working) }
-                    // Beside a sign that it's working, the words are only what the action said, if it said anything.
-                    if let said = report.state == .working && working != nil ? report.because : Optional(words) {
-                        Text(said)
+                    if let words = report.words {
+                        Text(words)
                             .font(.caption)
                             .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
                             .lineLimit(1)
                     }
+                    // Last, so every dot sits at the row's right edge, where a row without one ends its age.
+                    if let sign = report.sign { Dot(sign: sign) }
                 }
                 .frame(maxWidth: 260, alignment: .trailing)
             } else {
@@ -192,81 +182,43 @@ private struct Row: View {
         }
         .padding(8)
         .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("row")
     }
 }
 
-/// For choosing how a row shows that its launch is working: a row that needs you, as it looks now, then each way to
-/// show work, one row each. The tour draws it moving. It goes once one is chosen.
-struct WorkingOptions: View {
-    private static let ways: [(name: String, style: WorkingIndicator.Style?)] = [
-        ("The word, as now", nil),
-        ("A still blue dot", .dot),
-        ("A pulsing blue dot", .pulse),
-        ("The system spinner", .spinner),
-        ("Three dots, lit in turn", .dots),
-        ("Apple's ellipsis symbol, lit in turn", .symbol),
-    ]
+/// The dot at a row's right edge: orange when its launch needs you, green and pulsing while it works. Every dot a row
+/// shows is this one, so a new kind of dot is a new `Report.Sign` here, and lands where the others do.
+private struct Dot: View {
+    let sign: Report.Sign
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Row(
-                fragment: Fragment(id: "needs-you", createdAt: .now, text: "Needs you, as now"), icon: "terminal",
-                report: Report(.needsYou, because: "approve Bash: git push"), jump: AppModel.jumpChords[0].symbols,
-                selected: false, title: nil)
-            ForEach(Array(Self.ways.enumerated()), id: \.offset) { index, way in
-                Row(
-                    fragment: Fragment(id: "way-\(index)", createdAt: .now, text: way.name), icon: "terminal",
-                    report: Report(.working), jump: AppModel.jumpChords[index + 1].symbols, selected: false,
-                    title: nil, working: way.style)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .panelChrome()
+        Image(systemName: "circle.fill")
+            .font(.system(size: 7))
+            .foregroundStyle(color)
+            .symbolEffect(.pulse.wholeSymbol, options: .repeating, isActive: pulses)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("sign")
     }
-}
 
-/// A sign that a row's launch is working, each way `WorkingOptions` offers.
-private struct WorkingIndicator: View {
-    enum Style { case dot, pulse, spinner, dots, symbol }
-    let style: Style
-
-    var body: some View {
-        switch style {
-        case .dot: dot
-        case .pulse:
-            dot.phaseAnimator([1.0, 0.25]) { circle, opacity in
-                circle.opacity(opacity)
-            } animation: { _ in
-                .easeInOut(duration: 0.8)
-            }
-        case .spinner: ProgressView().controlSize(.mini)
-        case .dots:
-            TimelineView(.animation) { context in
-                let time = context.date.timeIntervalSinceReferenceDate
-                HStack(spacing: 3) {
-                    ForEach(0..<3, id: \.self) { index in
-                        Circle().fill(.secondary).frame(width: 4, height: 4).opacity(Self.lit(index, at: time))
-                    }
-                }
-            }
-        case .symbol:
-            Image(systemName: "ellipsis")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .symbolEffect(.variableColor.iterative)
+    private var color: Color {
+        switch sign {
+        case .needsYou: .orange
+        case .working: .green
         }
     }
 
-    private var dot: some View {
-        Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+    private var label: String {
+        switch sign {
+        case .needsYou: "Needs you"
+        case .working: "Working"
+        }
     }
 
-    /// How bright the `index`th of the three dots is at `time`: a wave that runs left to right every 1.2 seconds.
-    private static func lit(_ index: Int, at time: TimeInterval) -> Double {
-        let phase = (time / 1.2 - Double(index) / 4).truncatingRemainder(dividingBy: 1)
-        return 0.25 + 0.75 * max(0, sin(2 * .pi * phase))
-    }
+    /// A working dot pulses, unless you asked your Mac to reduce motion, or the renders tour is drawing it: a picture
+    /// must come out the same every run, not catch a pulse halfway.
+    private var pulses: Bool { sign == .working && !reduceMotion && !Snapshot.holdsStill }
 }
 
 private struct Editor: View {

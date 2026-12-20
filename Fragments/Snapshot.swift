@@ -1,7 +1,5 @@
 import AppKit
 import FragmentsCore
-import ImageIO
-import SwiftUI
 
 /// `--snapshot DIR`: walk the app through every screen it draws and every variant of each (the panel's modes, then
 /// the menu bar item's menu and the Settings window), image our own windows into DIR and quit. Lets an agent look at
@@ -11,6 +9,9 @@ import SwiftUI
 enum Snapshot {
     static let sampleText =
         "Remind me to send the Q4 invoice to Arbor on Monday. Also look into why the staging deploy got slow."
+
+    /// The tour holds the app still: a picture must come out the same every run, not catch a working dot mid-pulse.
+    static let holdsStill = CommandLine.arguments.contains("--snapshot")
 
     static func run(into directory: URL, panel: PanelController) {
         // A tour that hangs (a menu that never closes) fails here, not when CI's clock runs out.
@@ -86,7 +87,6 @@ private final class Tour {
         try await actionsVariants()
         try await settingsVariants()
         try await outsideThePanel()
-        try await workingOptions()
     }
 
     // MARK: Steps
@@ -246,6 +246,12 @@ private final class Tour {
             for fragment in older { try files.removeItem(at: model.store.url(for: fragment)) }
             model.showList()
         }
+
+        // A launch that says what it's working on: its words, then its dot.
+        let working = "20240101-090000-0a01"
+        try await step { model.adoptStates([working: Report(.working, because: "Reading the settings keys")]) }
+        try await picture("list-working-words")
+        try await step { model.adoptStates([working: Report(.working)]) }
     }
 
     private func actionsVariants() async throws {
@@ -327,24 +333,6 @@ private final class Tour {
         await Updater.shared.check()
         let menu = try await pictureOfMenu("menu-update")
         try await pictureOfSettings("settings", from: menu)
-    }
-
-    /// Each way a row could show that its launch is working, one above the other in a panel like the app's, moving.
-    private func workingOptions() async throws {
-        let window = FloatingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 400), styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false)
-        window.level = .floating
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.isReleasedWhenClosed = false
-        try await step {
-            window.contentView = NSHostingView(rootView: WorkingOptions())
-            window.center()
-            window.makeKeyAndOrderFront(nil)
-        }
-        try await movie("working-options", of: window.windowNumber, seconds: 3)
-        window.orderOut(nil)
     }
 
     /// The menu bar item's menu, as a click opens it. The click returns only once the menu has closed, so a timer that
@@ -433,41 +421,6 @@ private final class Tour {
             image = try capture(id)
         }
         try save(image, as: name)
-    }
-
-    /// `seconds` of one window, twenty frames a second, as an animated PNG. Its first frame is all a reader of plain
-    /// PNGs sees, and each frame lasts as long as it took to take the next.
-    private func movie(_ name: String, of window: Int, seconds: Int) async throws {
-        let id = CGWindowID(window)
-        try await Task.sleep(for: .milliseconds(300))
-        var first = try capture(id)
-        for _ in 0..<20 where first.isClear {
-            try await Task.sleep(for: .milliseconds(100))
-            first = try capture(id)
-        }
-        let start = ContinuousClock.now
-        var frames: [(image: CGImage, at: TimeInterval)] = []
-        for frame in 0..<(seconds * 20) {
-            try await Task.sleep(until: start + Duration.milliseconds(50) * frame, clock: .continuous)
-            let image = try capture(id)
-            frames.append((image, Date.now.timeIntervalSinceReferenceDate))
-        }
-        let url = directory.appending(path: "\(name).png")
-        guard
-            let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, frames.count, nil)
-        else { throw CocoaError(.fileWriteUnknown) }
-        let forever = [kCGImagePropertyPNGDictionary as String: [kCGImagePropertyAPNGLoopCount as String: 0]]
-        CGImageDestinationSetProperties(destination, forever as CFDictionary)
-        for (index, frame) in frames.enumerated() {
-            let next = frames.indices.contains(index + 1) ? frames[index + 1].at : frame.at + 0.05
-            let lasts = [
-                kCGImagePropertyPNGDictionary as String: [kCGImagePropertyAPNGDelayTime as String: next - frame.at]
-            ]
-            CGImageDestinationAddImage(destination, frame.image, lasts as CFDictionary)
-        }
-        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
-        try saveProfile(name)
-        undrawn = false
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {

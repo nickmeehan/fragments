@@ -179,14 +179,26 @@ private func temporaryStore() -> FragmentStore {
 }
 
 @Suite struct ReportTests {
-    /// A row says the action's words, else the state's own; idle with nothing to say says nothing.
+    /// A row says the action's words, else the state's own; working or idle with nothing to say says nothing.
     @Test func aRowSaysTheActionsWordsElseTheStatesOwn() {
         #expect(Report(.needsYou, because: "asking to run ls").words == "asking to run ls")
         #expect(Report(.needsYou).words == "needs you")
-        #expect(Report(.working, because: "").words == "working")
+        #expect(Report(.working, because: "reading the tests").words == "reading the tests")
+        #expect(Report(.working, because: "").words == nil)
+        #expect(Report(.working).words == nil)
         #expect(Report(.done).words == "done")
         #expect(Report(.idle).words == nil)
         #expect(Report(.idle, because: "waiting for a prompt").words == "waiting for a prompt")
+    }
+
+    /// A row that needs you and a row that works each show a dot, whatever they say; done and idle show none.
+    @Test func aRowShowsADotWhenItNeedsYouOrWorks() {
+        #expect(Report(.needsYou).sign == .needsYou)
+        #expect(Report(.needsYou, because: "asking to run ls").sign == .needsYou)
+        #expect(Report(.working).sign == .working)
+        #expect(Report(.working, because: "reading the tests").sign == .working)
+        #expect(Report(.done).sign == nil)
+        #expect(Report(.idle, because: "waiting for a prompt").sign == nil)
     }
 }
 
