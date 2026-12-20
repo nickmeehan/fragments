@@ -102,19 +102,26 @@ jobs:
     steps:
       # A fresh Mac's first Swift compile takes nine seconds and its second half of one, and the tests add actions the
       # app compiles while they wait. So the Mac starts its first one now, and it is done before the first test.
-      - name: Start this Mac's first compile
+      # XCUITest synthesizes key presses, and on a runner nobody is there to approve that: automation mode is let in
+      # without asking, which takes a few seconds the Mac can spend fetching the app.
+      - name: Start this Mac's first compile, and let XCUITest press keys
         run: |
           cd "$RUNNER_TEMP"
           printf 'import Foundation\n\n@main\nstruct First {\n    static func main() { print(Date()) }\n}\n' > First.swift
           nohup xcrun swiftc -O -parse-as-library -o first First.swift > first.log 2>&1 &
+          nohup sh -c 'sudo automationmodetool enable-automationmode-without-authentication; echo $? > automation.status' \
+            > automation.log 2>&1 &
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pick-up
         with:
           name: app
           path: build/DerivedData/Build/Products
       - uses: ./.github/actions/compiled-actions
-      # XCUITest synthesizes key presses; on a runner nobody is there to approve that.
-      - run: sudo automationmodetool enable-automationmode-without-authentication
+      - name: Wait for automation mode
+        run: |
+          for _ in $(seq 300); do [ -e "$RUNNER_TEMP/automation.status" ] && break; sleep 0.2; done
+          cat "$RUNNER_TEMP/automation.log"
+          exit "$(cat "$RUNNER_TEMP/automation.status" 2> /dev/null || echo 1)"
       - run: bin/ci ui-test
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
