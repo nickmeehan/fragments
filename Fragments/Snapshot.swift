@@ -389,21 +389,36 @@ private final class Tour {
     // MARK: Pictures
 
     /// A picture of the panel, or of another of the app's windows, once the window server has composited the new
-    /// content.
+    /// content. Now and then the window server hands back a picture with nothing in it for a window that is on
+    /// screen. No screen is clear all over, so the tour looks again, for two seconds at most.
     private func picture(
         _ name: String, of window: Int? = nil, after wait: Duration = .milliseconds(700)
     ) async throws {
         try await Task.sleep(for: wait)
-        try image(CGWindowID(window ?? panel.windowNumber), as: name)
+        let id = CGWindowID(window ?? panel.windowNumber)
+        var image = try capture(id)
+        for _ in 0..<20 where image.isClear {
+            try await Task.sleep(for: .milliseconds(100))
+            image = try capture(id)
+        }
+        try save(image, as: name)
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {
+        try save(capture(window), as: name)
+    }
+
+    private func capture(_ window: CGWindowID) throws -> CGImage {
         // ponytail: CGWindowListCreateImage is deprecated, but ScreenCaptureKit prompts for Screen Recording
         // even for our own window. Switch when Apple offers a permission-free replacement.
         guard
             let image = CGWindowListCreateImage(
                 .null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution])
         else { throw CocoaError(.featureUnsupported) }
+        return image
+    }
+
+    private func save(_ image: CGImage, as name: String) throws {
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: directory.appending(path: "\(name).png"))
@@ -443,5 +458,13 @@ extension NSView {
     /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
+    }
+}
+
+extension CGImage {
+    /// Whether nothing is drawn in it: every pixel is clear.
+    fileprivate var isClear: Bool {
+        guard let data = dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
+        return UnsafeBufferPointer(start: bytes, count: CFDataGetLength(data)).allSatisfy { $0 == 0 }
     }
 }
