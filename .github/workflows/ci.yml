@@ -5,7 +5,8 @@
 #   - What several jobs need is made once and handed down (.github/actions/hand-down and pick-up): the app with its
 #     UI tests (build). What only one job needs, that job makes: a hand-over costs a job's start.
 #   - What is the same from one run to the next is kept under a name made from what it was made from: the actions the
-#     app compiled, the base's pictures, how long each UI test took.
+#     app compiled, the base's pictures, how long each UI test took. Main keeps its build folders too, so a PR's builds
+#     rebuild only what it changed (.github/actions/kept-build).
 # GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five. The jobs that
 # only gather what others made run on Macs too: GitHub starts a Mac in two seconds and an ubuntu runner in five to
 # twenty, and the run waits on them.
@@ -25,7 +26,18 @@ jobs:
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     steps:
       - uses: actions/checkout@v4
-      - run: bin/ci format lint core renders-tests ci-tests
+      - id: kept
+        uses: ./.github/actions/kept-build
+        with:
+          name: core
+          path: FragmentsCore/.build
+          sources: ${{ hashFiles('FragmentsCore/**') }}
+      - run: bin/ci format lint mtimes core renders-tests ci-tests
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: FragmentsCore/.build
+          key: ${{ steps.kept.outputs.key }}
 
   build:
     # The app and its UI tests, built once for every Mac that runs some of them, and the tests split between those
@@ -44,11 +56,25 @@ jobs:
       - name: Split the UI tests over the Macs
         id: split
         run: echo "macs=$(ruby ci/shards.rb split "$UI_MACS" tmp/ui-times.txt)" >> "$GITHUB_OUTPUT"
-      - run: bin/ci xcodegen ui-build
+      - id: kept
+        uses: ./.github/actions/kept-build
+        with:
+          name: ui
+          path: build/DerivedData
+          sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
+      - run: bin/ci xcodegen mtimes ui-build
       - uses: ./.github/actions/hand-down
         with:
           name: app
           path: build/DerivedData/Build/Products
+      # After the hand-down, and on main only: the UI Macs wait for this job to end.
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/DerivedData
+            !build/DerivedData/Logs
+          key: ${{ steps.kept.outputs.key }}
 
   ui-tests:
     # The app itself, driven: XCUITests press real keys. A Mac has one keyboard and one app in front, so it runs one
@@ -144,10 +170,24 @@ jobs:
           fetch-depth: 2 # a PR is checked out merged into its base: the base is that commit's first parent
       - id: actions
         uses: ./.github/actions/compiled-actions
+      - id: kept
+        uses: ./.github/actions/kept-build
+        with:
+          name: counted
+          path: build/DerivedData
+          sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'project.yml', 'bin/renders') }}
+      # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
       - name: Build the app to count every region of code that runs
-        run: bin/renders build
+        run: bin/ci xcodegen mtimes && bin/renders build
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/DerivedData
+            !build/DerivedData/Logs
+          key: ${{ steps.kept.outputs.key }}
       # The tour waited for every action to compile, so the folder is whole. One that stopped early may not have.
       - name: Keep what the app compiled for the runs that follow
         if: ${{ steps.actions.outputs.kept != 'true' && hashFiles('tmp/renders/head/error.txt') == '' }}

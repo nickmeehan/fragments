@@ -4,7 +4,7 @@
 #   bin/ci --ui      the app and its UI tests built, then the XCUITest smoke flow (launches the app; needs a
 #                    logged-in desktop)
 #   bin/ci STEP...   only the steps named, in the order given. CI's jobs run beside each other, each with its own:
-#                    xcodegen format lint core renders-tests ci-tests build ui-build ui-test
+#                    xcodegen mtimes format lint core renders-tests ci-tests build ui-build ui-test
 # ui-test runs what ui-build left in build/. CI_UI_TESTS narrows it to some of the tests, as xcodebuild's
 # -only-testing and -skip-testing arguments; tmp/ui-times.txt says how long each took.
 set -uo pipefail
@@ -21,7 +21,9 @@ step() {
 }
 swift_sources=(Fragments FragmentsCore/Sources FragmentsCore/Actions FragmentsCore/Tests FragmentsUITests)
 destination=(-derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64)
-xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug "${destination[@]}" -quiet)
+# No index: nothing reads one from build/, and CI keeps that folder from one run to the next.
+xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug "${destination[@]}" -quiet
+  COMPILER_INDEX_STORE_ENABLE=NO)
 
 # The Ruby tests of the folder in $1.
 ruby_tests() { ruby -e 'Dir["#{ARGV.shift}/test/*_test.rb"].sort.each { |test| require "./#{test}" }' "$1"; }
@@ -42,6 +44,9 @@ ui_test() {
 run() {
   case $1 in
     xcodegen) step "xcodegen" bin/setup ;;
+    # Every file timed by what is in it, so a build folder kept from another checkout rebuilds only what changed. CI
+    # puts one back (.github/actions/kept-build) and runs this after xcodegen, which writes the project anew.
+    mtimes) step "mtimes" ruby ci/mtimes.rb ;;
     format) step "format" xcrun swift-format format --in-place --recursive "${swift_sources[@]}" ;;
     lint) step "lint" xcrun swift-format lint --strict --recursive "${swift_sources[@]}" ;;
     core) step "core tests" swift test --package-path FragmentsCore ;;
