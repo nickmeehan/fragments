@@ -64,6 +64,13 @@ jobs:
       matrix:
         mac: ${{ fromJSON(needs.build.outputs.macs) }}
     steps:
+      # A fresh Mac's first Swift compile takes nine seconds and its second half of one, and the tests add actions the
+      # app compiles while they wait. So the Mac starts its first one now, and it is done before the first test.
+      - name: Start this Mac's first compile
+        run: |
+          cd "$RUNNER_TEMP"
+          printf 'import Foundation\n\n@main\nstruct First {\n    static func main() { print(Date()) }\n}\n' > First.swift
+          nohup xcrun swiftc -O -parse-as-library -o first First.swift > first.log 2>&1 &
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pick-up
         with:
