@@ -1,6 +1,7 @@
 # The definition of done, run where the local toolchain can't: on every PR and on main.
 #
-# Laid out so a run takes as long as its slowest piece, and the next check costs no time to add:
+# Laid out so a run takes as long as its slowest piece, every check answers as soon as it can, and the next check
+# costs no time to add:
 #   - Every check is a job of its own and starts as soon as what it needs is there.
 #   - What several jobs need is made once and handed down (.github/actions/hand-down and pick-up): the app with its
 #     UI tests (build). What only one job needs, that job makes: a hand-over costs a job's start.
@@ -21,8 +22,16 @@ concurrency:
 env:
   UI_MACS: 4 # the Macs the UI tests are split over: with the renders job beside them, the five
 jobs:
-  checks:
-    # Everything that needs no app: format, lint, FragmentsCore's tests, the tests of renders/ and ci/.
+  lint:
+    # What needs nothing built: format and lint, and the tests of renders/ and ci/. Done in seconds, so a file
+    # lint rejects or a broken script is known before anything has compiled.
+    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci format lint renders-tests ci-tests
+
+  core:
+    # FragmentsCore's tests. Like lint, done well before the UI Macs need its Mac.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +41,7 @@ jobs:
           name: core
           path: FragmentsCore/.build
           sources: ${{ hashFiles('FragmentsCore/**') }}
-      - run: bin/ci format lint mtimes core renders-tests ci-tests
+      - run: bin/ci mtimes core
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
