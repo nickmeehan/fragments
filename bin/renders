@@ -68,18 +68,24 @@ tour() {
 }
 
 # Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
-# llvm-cov spreads one export over every core, and an export is too small to gain from it: each gets one thread, and
-# as many run at once as there are cores.
+# Read while the tour goes on, each copy once the one after it is there: until then a checkpoint's copy may still be
+# replaced by the next. Once the file in $2 says the tour has ended, the last copy too.
 export_coverage() {
-  local raws=("$1"/[0-9]*.profraw)
-  [ -e "${raws[0]}" ] || return 0  # a tour that stopped before its first picture left none
-  printf '%s\0' "${raws[@]}" |
-    BINARY=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments \
-      xargs -0 -n 1 -P "$(sysctl -n hw.ncpu)" bash -c 'set -eo pipefail
-        xcrun llvm-profdata merge "$1" -o "${1%.profraw}.profdata"
-        xcrun llvm-cov export -num-threads=1 -instr-profile "${1%.profraw}.profdata" "$BINARY" | xcrun swift-demangle \
-          > "${1%.profraw}.json"
-        rm "${1%.profraw}.profdata"' export
+  local folder=$1 ended=$2 number=0 copy
+  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments
+  while :; do
+    copy=$(compgen -G "$folder/$(printf %03d "$number")-*.profraw" || true)
+    if [ -n "$copy" ] && { compgen -G "$folder/$(printf %03d $((number + 1)))-*.profraw" > /dev/null || [ -e "$ended" ]; }
+    then
+      xcrun llvm-profdata merge "$copy" -o "$folder/tour.profdata"
+      xcrun llvm-cov export -instr-profile "$folder/tour.profdata" "$binary" | xcrun swift-demangle > "${copy%.profraw}.json"
+      number=$((number + 1))
+    elif [ -e "$ended" ]; then
+      return 0  # a tour that stopped before its first picture left none
+    else
+      sleep 0.2
+    fi
+  done
 }
 
 # Says where the run has got to.
@@ -91,10 +97,17 @@ build_head() {
 }
 
 tour_head() {
-  stage "Tour this branch: a picture of every screen, and what had run by each"
-  tour "$root" "$out/head" "$out/coverage"
-  stage "Read each picture's counters"
-  export_coverage "$out/coverage"
+  local ended=$out/toured reading status=0
+  stage "Tour this branch: a picture of every screen, and what had run by each, read as it goes"
+  rm -rf "$out/coverage" "$ended"
+  export_coverage "$out/coverage" "$ended" &
+  reading=$!
+  tour "$root" "$out/head" "$out/coverage" || status=$?
+  touch "$ended"
+  stage "Read the last picture's counters"
+  wait "$reading"
+  rm -f "$ended"
+  return "$status"
 }
 
 # $1 is the ref the base is: built in a worktree, toured from this branch's fixtures.
