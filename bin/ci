@@ -27,6 +27,8 @@ xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration De
 ruby_tests() { ruby -e 'Dir["#{ARGV.shift}/test/*_test.rb"].sort.each { |test| require "./#{test}" }' "$1"; }
 
 # The tests ui-build built, without the project: the .xctestrun beside the products says where everything is.
+# No diagnostics: collecting the Mac's own logs after the last test took fifteen seconds and a hundred megabytes, pass
+# or fail. The result bundle still says what each test did and where it failed.
 ui_test() {
   local run=(build/DerivedData/Build/Products/*.xctestrun) results=build/DerivedData/Logs/Test/ui-tests.xcresult
   local tests=()
@@ -34,7 +36,7 @@ ui_test() {
   read -r -a tests <<< "${CI_UI_TESTS:--only-testing:FragmentsUITests}"
   rm -rf "$results"
   xcodebuild test-without-building -xctestrun "${run[0]}" "${destination[@]}" -resultBundlePath "$results" \
-    "${tests[@]}"
+    -collect-test-diagnostics never "${tests[@]}"
 }
 
 run() {
