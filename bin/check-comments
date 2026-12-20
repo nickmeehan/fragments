@@ -1,0 +1,303 @@
+#!/usr/bin/env ruby
+require "optparse"
+require "ripper"
+
+module Comments
+  HASH_FILES = %w[repos .shellcheckrc].freeze
+  RUBY_MAGIC = /\A#\s*-*\s*(frozen_string_literal|encoding|coding|warn_indent|shareable_constant_value):/
+  DIRECTIVE = /\A#\s*(shellcheck\s|rubocop:)/
+  Found = Struct.new(:line, :text, :doc)
+
+  module_function
+
+  def language(path, source)
+    case File.basename(path)
+    when *HASH_FILES then return :hash
+    end
+    case File.extname(path)
+    when ".rb", ".rake", ".gemspec" then :ruby
+    when ".sh", ".bash" then :shell
+    when ".yml", ".yaml" then :yaml
+    when ".swift" then :swift
+    when ".py" then :python
+    when ""
+      case source[/\A#!.*/].to_s
+      when /ruby/ then :ruby
+      when /\b(ba|z)?sh\b/ then :shell
+      when /python/ then :python
+      end
+    end
+  end
+
+  def find(path, source)
+    found = case language(path, source)
+            when :ruby then ruby(source)
+            when :shell then hashes(source, :shell)
+            when :python then hashes(source, :python)
+            when :hash then hashes(source, :plain)
+            when :yaml then yaml(source)
+            when :swift then swift(source)
+            else []
+            end
+    found.reject { |f| tool_instruction?(f) }
+  end
+
+  def tool_instruction?(found)
+    return true if found.line == 1 && found.text.match?(%r{\A(#!|// swift-tools-version:)})
+    found.text.match?(RUBY_MAGIC) || found.text.match?(DIRECTIVE)
+  end
+
+  def ruby(source)
+    Ripper.lex(source).filter_map do |(line, _), type, text|
+      Found.new(line, text.strip, false) if %i[on_comment on_embdoc_beg on_embdoc on_embdoc_end].include?(type)
+    end
+  end
+
+  def hashes(source, dialect, first_line: 1)
+    found = []
+    quote = nil
+    heredocs = []
+    heredoc = nil
+    source.each_line.with_index(first_line) do |line, number|
+      if heredoc
+        heredoc = heredocs.shift if line.strip == heredoc
+        next
+      end
+      i = 0
+      while i < line.size
+        c = line[i]
+        if quote
+          if c == "\\" && quote != "'"
+            i += 1
+          elsif line[i, quote.size] == quote
+            i += quote.size - 1
+            quote = nil
+          end
+        elsif c == "\\"
+          i += 1
+        elsif dialect == :python && ['"""', "'''"].include?(line[i, 3])
+          quote = line[i, 3]
+          i += 2
+        elsif dialect != :plain && ["'", '"'].include?(c)
+          quote = c
+        elsif c == "#" && (i.zero? || line[i - 1].match?(/[\s;|&(]/))
+          found << Found.new(number, line[i..].strip, false)
+          break
+        elsif dialect == :shell && (tag = heredoc_tag(line, i))
+          heredocs << tag
+        end
+        i += 1
+      end
+      heredoc = heredocs.shift if quote.nil?
+    end
+    found
+  end
+
+  def heredoc_tag(line, i)
+    return if i.positive? && line[i - 1] == "<"
+    line[i..][/\A<<[-~]?\s*(['"]?)(\w+)\1/, 2]
+  end
+
+  def yaml(source)
+    found = []
+    lines = source.lines
+    i = 0
+    while i < lines.size
+      line = lines[i]
+      found.concat(yaml_line(line, i + 1))
+      if (block = line.match(/\A(\s*)(-\s+)?([\w-]+):\s*[|>][-+0-9]*\s*(#.*)?\s*\z/))
+        indent = block[1].size + block[2].to_s.size
+        body = []
+        j = i + 1
+        while j < lines.size && (lines[j].strip.empty? || lines[j][/\A */].size > indent)
+          body << lines[j]
+          j += 1
+        end
+        found.concat(hashes(body.join, :shell, first_line: i + 2)) if block[3] == "run"
+        i = j
+      else
+        i += 1
+      end
+    end
+    found
+  end
+
+  def yaml_line(line, number)
+    quote = nil
+    line.each_char.with_index do |c, i|
+      if quote then quote = nil if c == quote
+      elsif c == "'" || c == '"' then quote = c if i.zero? || line[i - 1].match?(/[\s:\[{,-]/)
+      elsif c == "#" && (i.zero? || line[i - 1].match?(/\s/))
+        return [Found.new(number, line[i..].strip, false)]
+      end
+    end
+    []
+  end
+
+  def swift(source)
+    found = []
+    stack = [[:code, 0]]
+    line = 1
+    i = 0
+    while i < source.size
+      c = source[i]
+      context = stack.last
+      if context[0] == :code
+        if source[i, 2] == "//"
+          stop = source.index("\n", i) || source.size
+          text = source[i...stop].strip
+          found << Found.new(line, text, text.start_with?("///") && !text.start_with?("////"))
+          i = stop
+          next
+        elsif source[i, 2] == "/*"
+          doc = source[i, 3] == "/**" && source[i, 4] != "/**/"
+          first = line
+          depth = 0
+          start = i
+          loop do
+            if source[i, 2] == "/*"
+              depth += 1
+              i += 2
+            elsif source[i, 2] == "*/"
+              depth -= 1
+              i += 2
+              break if depth.zero?
+            elsif i >= source.size
+              break
+            else
+              line += 1 if source[i] == "\n"
+              i += 1
+            end
+          end
+          source[start...i].lines.each_with_index { |text, k| found << Found.new(first + k, text.strip, doc) }
+          next
+        elsif (raw = source[i..][/\A(#+)("""|"|\/)/])
+          hashes = raw.count("#")
+          if raw.end_with?("/")
+            stop = source.index("/" + "#" * hashes, i + raw.size) || source.size
+            line += source[i...stop].count("\n")
+            i = stop + hashes + 1
+          else
+            stack << [:string, hashes, raw.end_with?('"""')]
+            i += raw.size
+          end
+          next
+        elsif source[i, 3] == '"""'
+          stack << [:string, 0, true]
+          i += 3
+          next
+        elsif c == '"'
+          stack << [:string, 0, false]
+        elsif c == "(" then context[1] += 1
+        elsif c == ")" && stack.size > 1 && context[1].zero? then stack.pop
+        elsif c == ")" then context[1] -= 1
+        end
+      else
+        _, hashes, multiline = context
+        closing = (multiline ? '"""' : '"') + "#" * hashes
+        if c == "\\" && source[i + 1, hashes] == "#" * hashes
+          after = source[i + 1 + hashes]
+          if after == "("
+            stack << [:code, 0]
+          elsif after == "\n"
+            line += 1
+          end
+          i += 2 + hashes
+          next
+        elsif source[i, closing.size] == closing
+          stack.pop
+          i += closing.size
+          next
+        end
+      end
+      line += 1 if c == "\n"
+      i += 1
+    end
+    found
+  end
+end
+
+class Check
+  def initialize(baseline:, doc_comments:)
+    @baseline_path = baseline
+    @doc_comments = doc_comments.map { |dir| File.join(dir, "") }
+  end
+
+  def comments(path)
+    source = File.read(path, encoding: "UTF-8")
+    return [] unless source.valid_encoding?
+    found = Comments.find(path, source)
+    return found unless @doc_comments.any? { |dir| path.start_with?(dir) }
+    found.reject(&:doc)
+  end
+
+  def baseline(text)
+    text.to_s.lines.to_h do |line|
+      count, path = line.split(" ", 2)
+      [path.strip, Integer(count)]
+    end
+  end
+
+  def current_baseline
+    File.exist?(@baseline_path) ? baseline(File.read(@baseline_path)) : {}
+  end
+
+  def main_baseline
+    return nil unless system("git", "rev-parse", "-q", "--verify", "origin/main", out: File::NULL)
+    text = IO.popen(["git", "show", "origin/main:#{@baseline_path}"], err: File::NULL, &:read)
+    $?.success? ? baseline(text) : nil
+  end
+
+  def problems(files)
+    counts = files.to_h { |path| [path, comments(path)] }.reject { |_, found| found.empty? }
+    allowed = current_baseline
+    main = main_baseline
+    problems = []
+    counts.each do |path, found|
+      next if found.size <= allowed.fetch(path, 0)
+      problems << "#{path}: #{found.size} comments, #{allowed.fetch(path, 0)} allowed. Delete them; " \
+                  "say it in code or a check instead."
+      found.each { |f| problems << "  #{path}:#{f.line}: #{f.text}" }
+    end
+    allowed.each do |path, count|
+      have = counts.fetch(path, []).size
+      problems << "#{path}: #{have} comments, the baseline says #{count}. Run bin/check-comments --shrink." if have < count
+      if main && count > main.fetch(path, 0)
+        problems << "#{path}: the baseline allows #{count}, main's #{main.fetch(path, 0)}. It only shrinks."
+      end
+    end
+    [problems, counts]
+  end
+
+  def shrink(files)
+    _, counts = problems(files)
+    kept = current_baseline.filter_map do |path, count|
+      have = [counts.fetch(path, []).size, count].min
+      "#{have} #{path}" if have.positive?
+    end
+    kept.empty? ? File.delete(@baseline_path) : File.write(@baseline_path, kept.join("\n") + "\n")
+  end
+end
+
+baseline = ".comments-baseline"
+doc_comments = []
+shrink = false
+OptionParser.new do |o|
+  o.banner = "usage: bin/check-comments [--shrink] [--baseline FILE] [--doc-comments DIR]... [FILE...]\n" \
+             "Fails on any comment that isn't a shebang, a magic comment or a linter directive, beyond what the " \
+             "baseline allows each file. The baseline only shrinks: --shrink lowers it to what is left."
+  o.on("--baseline FILE") { |file| baseline = file }
+  o.on("--doc-comments DIR", "doc comments (///) under DIR are a public API's, and allowed") { |dir| doc_comments << dir }
+  o.on("--shrink") { shrink = true }
+end.parse!
+
+files = ARGV.empty? ? IO.popen(%w[git ls-files -z --cached --others --exclude-standard], &:read).split("\0").uniq : ARGV
+files = files.select { |path| File.file?(path) && !File.symlink?(path) } - [baseline]
+check = Check.new(baseline: baseline, doc_comments: doc_comments)
+if shrink
+  check.shrink(files) if File.exist?(baseline)
+  exit
+end
+problems, counts = check.problems(files)
+abort problems.join("\n") unless problems.empty?
+puts "No new comments (#{counts.values.sum(&:size)} left in the baseline)."

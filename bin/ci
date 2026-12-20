@@ -39,6 +39,7 @@ run() {
     mtimes) step "mtimes" ruby ci/mtimes.rb ;;
     format) step "format" xcrun swift-format format --in-place --recursive "${swift_sources[@]}" ;;
     lint) step "lint" xcrun swift-format lint --strict --recursive "${swift_sources[@]}" ;;
+    comments) step "comments" bin/check-comments --doc-comments FragmentsCore/Sources/FragmentsAction ;;
     core) step "core tests" swift test --package-path FragmentsCore ;;
     renders-tests) step "renders tests" ruby_tests renders ;;
     ci-tests) step "ci tests" ruby_tests ci ;;
@@ -50,14 +51,14 @@ run() {
       ;;
     *)
       echo "❌ $1 is not a step of bin/ci"
-      echo "   its steps: xcodegen mtimes format lint core renders-tests ci-tests build ui-build ui-test"
+      echo "   its steps: xcodegen mtimes format lint comments core renders-tests ci-tests build ui-build ui-test"
       failed=1
       ;;
   esac
 }
 
 case "${1:-}" in
-  "") steps=(xcodegen format lint core renders-tests ci-tests build) ;;
+  "") steps=(xcodegen format lint comments core renders-tests ci-tests build) ;;
   --ui) steps=(xcodegen ui-build ui-test) ;;
   *) steps=("$@") ;;
 esac

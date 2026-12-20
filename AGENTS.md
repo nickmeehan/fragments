@@ -45,9 +45,11 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 
 ## Commands
 
-- `bin/ci` — format, lint, core tests, renders tests, ci tests, app build; `bin/ci --ui` — the app and its UI tests
-  built, then run (CI only, see below); `bin/ci STEP...` — only the steps named, which is how each of CI's jobs runs
-  its own
+- `bin/ci` — format, lint, comments, core tests, renders tests, ci tests, app build; `bin/ci --ui` — the app and its
+  UI tests built, then run (CI only, see below); `bin/ci STEP...` — only the steps named, which is how each of CI's
+  jobs runs its own
+- `bin/check-comments` — fails on a code comment: say it in a name, in code or in a check. A shebang, a magic comment,
+  a linter directive and the `///` doc comments of `FragmentsAction`'s public interface stay.
 - `bin/run [--capture|--list]` — build and relaunch the app
 - `swift test --package-path FragmentsCore` — fast loop for Core
 - `open 'fragments://new?text=hi'` / `open fragments://list` — drive a running app from a shell
