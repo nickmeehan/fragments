@@ -63,6 +63,9 @@ jobs:
     outputs:
       macs: ${{ steps.split.outputs.macs }}
     steps:
+      # actool's first run on a fresh Mac takes four seconds, and the build asks for it before anything else.
+      - name: Start actool
+        run: nohup xcrun actool --version > /dev/null 2>&1 &
       - uses: actions/checkout@v4
       - name: Fetch how long each UI test took last time
         uses: actions/cache/restore@v4
@@ -193,6 +196,9 @@ jobs:
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      # actool's first run on a fresh Mac takes four seconds, and the build asks for it before anything else.
+      - name: Start actool
+        run: nohup xcrun actool --version > /dev/null 2>&1 &
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2 # a PR is checked out merged into its base: the base is that commit's first parent
