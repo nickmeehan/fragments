@@ -10,6 +10,17 @@ env:
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 build-for-testing
     COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary
 jobs:
+  stop-the-stuck-one:
+    # The last probe's early start never said it was done, and its jobs wait for it until GitHub's six hours run out.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/50602562622/cancel" || true
+
   wait:
     # Until the ci run beside this one has had its Macs: the account gets five at once.
     runs-on: ubuntu-latest
@@ -19,20 +30,27 @@ jobs:
   kept:
     needs: wait
     runs-on: macos-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         what: [ui, core]
         early: [cold, warm]
     steps:
-      # What a job could start before anything else: a compile that imports what the app does, and xcodebuild.
+      # What a job could start before anything else: the tools xcodebuild asks for their versions as it plans, and a
+      # compile that imports what the app does.
       - name: Start the tools
         if: ${{ matrix.early == 'warm' }}
         run: |
           cd "$RUNNER_TEMP"
           printf 'import AppKit\nimport SwiftUI\nimport XCTest\n\n@main\nstruct First {\n    static func main() { print(NSApplication.self, Text.self, XCTestCase.self) }\n}\n' > First.swift
-          (SECONDS=0; xcrun swiftc -parse-as-library -o first First.swift; echo "compile: $SECONDS s" > first.log; touch first.done) > /dev/null 2>&1 &
-          (SECONDS=0; xcodebuild -version; echo "xcodebuild -version: $SECONDS s" > xcodebuild.log; touch xcodebuild.done) > /dev/null 2>&1 &
+          start() { name=$1; shift; nohup bash -c 'SECONDS=0; "$@" > /dev/null 2>&1; echo "$0: $SECONDS s" > "$0.done"' "$name" "$@" > /dev/null 2>&1 & }
+          start compile xcrun swiftc -parse-as-library -o first First.swift
+          start xcodebuild xcodebuild -version
+          start actool xcrun actool --version --output-format xml1
+          start clang xcrun clang -v -E -dM -x c /dev/null
+          start ld xcrun ld -version_details
+          start swift xcrun swift package --version
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with:
@@ -46,18 +64,21 @@ jobs:
       - run: ruby ci/mtimes.rb
       - name: What the early start took, and whether it is done
         if: ${{ matrix.early == 'warm' }}
+        timeout-minutes: 2
         run: |
           cd "$RUNNER_TEMP"
           SECONDS=0
-          until [ -e first.done ] && [ -e xcodebuild.done ]; do sleep 0.2; done
-          echo "waited $SECONDS s for them"; cat first.log xcodebuild.log
+          for tool in compile xcodebuild actool clang ld swift; do
+            until [ -e "$tool.done" ]; do sleep 0.2; done
+          done
+          echo "waited $SECONDS s for them"; cat ./*.done
       - name: Build, every line timed
         run: |
           if [ "${{ matrix.what }}" = ui ]; then
-            SECONDS=0; $XCB 2>&1 | grep -v '^    \|^$'; echo "first build: $SECONDS s"
-            SECONDS=0; $XCB 2>&1 | grep -v '^    \|^$' | tail -30; echo "second build, at once: $SECONDS s"
+            SECONDS=0; $XCB; echo "first build: $SECONDS s"
+            SECONDS=0; $XCB > /dev/null; echo "second build, at once: $SECONDS s"
           else
-            SECONDS=0; swift build --build-tests --package-path FragmentsCore -v 2>&1 | cut -c1-200; echo "first build: $SECONDS s"
-            SECONDS=0; swift test --parallel --package-path FragmentsCore 2>&1 | tail -5; echo "swift test --parallel after it: $SECONDS s"
-            SECONDS=0; swift build --build-tests --package-path FragmentsCore 2>&1 | tail -3; echo "second build, at once: $SECONDS s"
+            SECONDS=0; swift build --build-tests --package-path FragmentsCore; echo "first build: $SECONDS s"
+            SECONDS=0; swift test --package-path FragmentsCore > /dev/null; echo "swift test after it: $SECONDS s"
+            SECONDS=0; swift test --package-path FragmentsCore > /dev/null; echo "swift test again: $SECONDS s"
           fi
