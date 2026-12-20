@@ -83,8 +83,10 @@ jobs:
           path: |
             build/DerivedData
             !build/DerivedData/Logs
+            ~/Library/Caches/org.swift.swiftpm/manifests
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
       - uses: ./.github/actions/xcodegen
+      # In the few variables that stay put, as core's tests: Xcode finds what it read of FragmentsCore's manifest.
       - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
       - uses: ./.github/actions/hand-down
         with:
@@ -222,9 +224,11 @@ jobs:
           path: |
             build/DerivedData
             !build/DerivedData/Logs
+            ~/Library/Caches/org.swift.swiftpm/manifests
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'project.yml', 'bin/renders') }}
       - uses: ./.github/actions/xcodegen
       # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
+      # In the few variables that stay put, as core's tests: Xcode finds what it read of FragmentsCore's manifest.
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each
