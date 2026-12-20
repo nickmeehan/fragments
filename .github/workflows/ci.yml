@@ -376,8 +376,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ steps.renders.outputs.artifact }}
+        # GitHub lists the artifact a moment before it serves the zip, and answers not found in that moment.
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/renders.zip"
+          tries=1
+          until gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/renders.zip"; do
+            [ "$tries" -lt 10 ] || exit 1
+            tries=$((tries + 1))
+            sleep 1
+          done
           unzip -q "$RUNNER_TEMP/renders.zip" -d renders
       # gh pr-artifact uploads what it attaches one picture after another, a second each. So each picture goes up the
       # way it would send it (a grant to upload to this PR, then the picture), sixteen at once, and the report names
