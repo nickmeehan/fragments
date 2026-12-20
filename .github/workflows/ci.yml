@@ -46,9 +46,7 @@ jobs:
           name: core
           path: FragmentsCore/.build
           sources: ${{ hashFiles('FragmentsCore/**', 'bin/ci') }}
-      # SwiftPM keeps what it read of a package's manifest under a name made from the whole environment, and GitHub
-      # changes its variables every step: in the few that stay put, the kept manifest is found.
-      - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci mtimes core
+      - run: bin/ci mtimes core
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
@@ -86,7 +84,8 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm/manifests
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
       - uses: ./.github/actions/xcodegen
-      # In the few variables that stay put, as core's tests: Xcode finds what it read of FragmentsCore's manifest.
+      # Xcode keeps what it read of FragmentsCore's manifest under a name made from the whole environment, and GitHub
+      # changes its variables every step: in the few that stay put, the kept one is found.
       - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
       - uses: ./.github/actions/hand-down
         with:
@@ -228,7 +227,8 @@ jobs:
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'project.yml', 'bin/renders') }}
       - uses: ./.github/actions/xcodegen
       # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
-      # In the few variables that stay put, as core's tests: Xcode finds what it read of FragmentsCore's manifest.
+      # Xcode keeps what it read of FragmentsCore's manifest under a name made from the whole environment, and GitHub
+      # changes its variables every step: in the few that stay put, the kept one is found.
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each

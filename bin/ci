@@ -57,8 +57,7 @@ run() {
     mtimes) step "mtimes" ruby ci/mtimes.rb ;;
     format) step "format" xcrun swift-format format --in-place --recursive "${swift_sources[@]}" ;;
     lint) step "lint" xcrun swift-format lint --strict --recursive "${swift_sources[@]}" ;;
-    # The manifest's cache in .build, which CI keeps from one run to the next.
-    core) step "core tests" swift test --package-path FragmentsCore --manifest-cache local ;;
+    core) step "core tests" swift test --package-path FragmentsCore ;;
     # What bin/renders says about its pictures (renders/*.rb), against pictures and counters made up for the tests.
     renders-tests) step "renders tests" ruby_tests renders ;;
     # How CI splits its work (ci/*.rb).
