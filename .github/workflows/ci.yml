@@ -155,7 +155,7 @@ jobs:
 
   ui:
     # One place that says whether the UI tests passed: every Mac's did, and between them the Macs ran every test in
-    # the test files once. It keeps how long each took, for the next run's split, and gathers the failed Macs' result
+    # the test files once. It keeps how long each takes, for the next run's split, and gathers the failed Macs' result
     # bundles into one artifact: gh run download <run id> -n ui-test-results.
     needs: ui-tests
     if: ${{ !cancelled() }}
@@ -171,8 +171,19 @@ jobs:
           path: tmp/ui-times
       - name: Every test ran, each on one Mac
         run: |
-          cat tmp/ui-times/*/ui-times.txt | tee tmp/ui-times.txt
-          ruby ci/shards.rb check tmp/ui-times.txt
+          cat tmp/ui-times/*/ui-times.txt | tee tmp/ran.txt
+          ruby ci/shards.rb check tmp/ran.txt
+      - name: Fetch how long each UI test took before
+        uses: actions/cache/restore@v4
+        with:
+          path: tmp/ui-times.txt
+          key: ui-times-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ui-times-
+      # A Mac's first test also paid for that Mac's first launch of the app (ci/shards.rb weights).
+      - name: Weigh each test for the next run's split
+        run: |
+          ruby ci/shards.rb weights tmp/ui-times.txt tmp/ui-times/*/ui-times.txt > tmp/weights.txt
+          mv tmp/weights.txt tmp/ui-times.txt
       - uses: actions/cache/save@v4
         with:
           path: tmp/ui-times.txt
