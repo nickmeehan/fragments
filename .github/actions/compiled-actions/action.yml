@@ -1,0 +1,37 @@
+# The app compiles its actions with swiftc the first time it starts on a machine, and a fresh runner is always the
+# first time. This puts back what an earlier run compiled. The app still decides what to trust: it rebuilds any
+# action whose source or compiler differs from what the kept program was built from, so a stale folder costs time,
+# never correctness. So a folder from another image of the same macOS is put back when this image has none yet.
+#
+# Only the renders job keeps the folder (with actions/cache/save and this action's key): its tour waits until
+# every action has compiled, so what it keeps is whole. A UI test can end while the app is still compiling.
+name: Compiled actions
+description: Put back the actions the app compiled in an earlier run.
+outputs:
+  key:
+    description: The name to keep the folder under.
+    value: ${{ steps.name.outputs.key }}
+  kept:
+    description: "'true' when a folder kept under exactly that name was put back."
+    value: ${{ steps.kept.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: name
+      shell: bash
+      env:
+        SOURCES: >-
+          ${{ hashFiles('FragmentsCore/Actions/**', 'FragmentsCore/Dictation/**',
+          'FragmentsCore/Sources/FragmentsAction/**', 'fixtures/actions/**', 'fixtures/dictation/**') }}
+      run: |
+        echo "image=compiled-actions-$ImageOS-$ImageVersion-" >> "$GITHUB_OUTPUT"
+        echo "os=compiled-actions-$ImageOS-" >> "$GITHUB_OUTPUT"
+        echo "key=compiled-actions-$ImageOS-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
+    - id: kept
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/Library/Caches/Fragments
+        key: ${{ steps.name.outputs.key }}
+        restore-keys: |
+          ${{ steps.name.outputs.image }}
+          ${{ steps.name.outputs.os }}

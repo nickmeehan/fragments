@@ -53,7 +53,7 @@ struct CaptureView: View {
             }
         }
         .padding(16)
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .modifier(TakesFocus(focused: $focused))
     }
 }
 
@@ -67,7 +67,7 @@ struct DetailView: View {
             Footer(["esc back (saves)"])
         }
         .padding(16)
-        .onAppear { DispatchQueue.main.async { focused = true } }
+        .modifier(TakesFocus(focused: $focused))
     }
 }
 
@@ -156,7 +156,7 @@ private struct Row: View {
                     .font(.fragmentHeading)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    .onAppear { DispatchQueue.main.async { focused = true } }
+                    .modifier(TakesFocus(focused: $focused))
                     .accessibilityIdentifier("title")
             } else {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
@@ -200,6 +200,23 @@ private struct Editor: View {
             .scrollContentBackground(.hidden)
             .focused(focused)
             .accessibilityIdentifier("draft")
+    }
+}
+
+/// Gives a field the keyboard as its screen appears, and again whenever `wanted` turns back on. It asks for a third
+/// of a second, not once: SwiftUI sometimes lets a single ask go unanswered, and then typing went nowhere.
+private struct TakesFocus: ViewModifier {
+    let focused: FocusState<Bool>.Binding
+    var wanted = true
+
+    func body(content: Content) -> some View {
+        content.task(id: wanted) {
+            guard wanted else { return }
+            for _ in 0..<10 {
+                if !focused.wrappedValue { focused.wrappedValue = true }
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            }
+        }
     }
 }
 
@@ -265,8 +282,7 @@ private struct FilterField: View {
         }
         .font(.system(size: 17))
         .padding(.horizontal, 8)
-        .onAppear { if focus { DispatchQueue.main.async { focused = true } } }
-        .onChange(of: focus) { _, on in if on { DispatchQueue.main.async { focused = true } } }
+        .modifier(TakesFocus(focused: $focused, wanted: focus))
     }
 }
 
@@ -427,24 +443,30 @@ struct ActionSettingsView: View {
             }
             .foregroundStyle(.secondary)
         case .text, .folder:
-            Group {
-                if editing {
-                    TextField(spec.placeholder ?? "", text: $model.settingDraft)
-                        .textFieldStyle(.plain)
-                        .focused($focused)
-                        .onAppear { DispatchQueue.main.async { focused = true } }
-                } else {
-                    Text(stored ?? spec.placeholder ?? spec.defaultValue ?? "")
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            // The field is laid over the text it replaces, from the top, so the row keeps the size that text gave it.
+            // In the text's place, a field that took the keyboard from a bigger one (the list's filter) was now and
+            // then given that one's height, and the row stood four points taller until a key was typed.
+            let shown = stored ?? spec.placeholder ?? spec.defaultValue ?? ""
+            Text(shown.isEmpty ? " " : shown)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .opacity(editing ? 0 : 1)
+                .accessibilityHidden(editing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .topLeading) {
+                    if editing {
+                        TextField(spec.placeholder ?? "", text: $model.settingDraft)
+                            .textFieldStyle(.plain)
+                            .focused($focused)
+                            .modifier(TakesFocus(focused: $focused))
+                    }
                 }
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .frame(width: 220, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(width: 220, alignment: .leading)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
         }
     }
 }
@@ -509,7 +531,7 @@ struct UpdateView: View {
     }
 
     private var footer: [String] {
-        if model.isInstalling { return ["installing \(model.update?.version ?? "")…"] }
+        if model.isInstalling, let update = model.update { return ["installing \(update.version)…"] }
         if let problem = model.updateProblem { return [problem] }
         return ["↩ install and relaunch", "esc close"]
     }

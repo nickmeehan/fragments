@@ -12,6 +12,11 @@ final class Updater {
     /// What the last check found newer than this app.
     private(set) var available: Update?
 
+    /// A file of GitHub's releases JSON to read in place of asking GitHub, from `FRAGMENTS_RELEASES` (renders). The
+    /// renders tour points it at another file here, never in the environment: a `setenv` while another thread starts a
+    /// process can make that start fail.
+    var releases = ProcessInfo.processInfo.environment["FRAGMENTS_RELEASES"]
+
     private var current: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
@@ -26,12 +31,11 @@ final class Updater {
         }
     }
 
-    /// `FRAGMENTS_RELEASES` names a file of GitHub's releases JSON to read instead (renders). Without it only a release
-    /// build asks GitHub, so a build of your own never offers to replace itself. Offline, or a refusal such as a rate
-    /// limit, keeps what the last check found.
+    /// Reads `releases` when there is one. Without it only a release build asks GitHub, so a build of your own never
+    /// offers to replace itself. Offline, or a refusal such as a rate limit, keeps what the last check found.
     func check() async {
         var answer: Data?
-        if let path = ProcessInfo.processInfo.environment["FRAGMENTS_RELEASES"] {
+        if let path = releases {
             answer = FileManager.default.contents(atPath: path)
         } else {
             #if !DEBUG

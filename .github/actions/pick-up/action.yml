@@ -1,0 +1,18 @@
+# What a job this one needs made (.github/actions/hand-down), put where that job had it.
+name: Pick up
+description: Fetch the folders and files a job this one needs handed down.
+inputs:
+  name:
+    description: The name it was handed down under.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: tmp
+    - shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: tar -xf "tmp/$NAME.tar" && rm "tmp/$NAME.tar"

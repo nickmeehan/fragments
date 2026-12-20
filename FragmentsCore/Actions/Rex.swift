@@ -17,6 +17,11 @@ struct Rex: LaunchAction, WatchesState {
     @Setting("Effort", choices: ["low", "medium", "high", "xhigh", "max"]) var effort: String?
     @Setting("Permission mode", placeholder: "default") var permissionMode: String?
 
+    /// The environment the action runs in, Fragments' own. `FRAGMENTS_REX` in it names a shell script to run in place
+    /// of `rex`, so tests need neither Rex nor Claude. Tests hand theirs in here: a `setenv` while another test starts
+    /// a process can make that start fail.
+    var environment = ProcessInfo.processInfo.environment
+
     /// The session is Rex's, found again by its id whatever it is called. The conversation is Claude's, chosen here, so
     /// attach can `claude --resume` it whatever happened to Rex.
     func start(_ fragment: Fragment) throws -> Session {
@@ -50,14 +55,14 @@ struct Rex: LaunchAction, WatchesState {
     /// with work in it, and nobody is there to answer. A worktree is left as it was.
     func end(_ fragment: Fragment, in session: Session) throws {
         guard let id = try running(fragment, in: session) else { return }
-        let killed = try Rex.run(Rex.kill(sessionID: id))
+        let killed = try Rex.run(kill(sessionID: id))
         guard killed.status == 0 else { throw Problem("Rex couldn't close the session.\n" + killed.output) }
     }
 
     /// What each fragment's session is called in Rex now, with one `rex session ls`; `frag-<id>` reads as no title.
     /// Says nothing when Rex isn't answering, or for a session it doesn't list.
     func titles(of fragments: [Fragment]) throws -> [Fragment.ID: String?] {
-        let listed = try Rex.run(Rex.rex(["session", "ls", "--json"]))
+        let listed = try Rex.run(rex(["session", "ls", "--json"]))
         guard listed.status == 0 else { return [:] }
         let labels = Rex.labels(in: listed.output)
         var titles: [Fragment.ID: String?] = [:]
@@ -73,16 +78,16 @@ struct Rex: LaunchAction, WatchesState {
     /// change between the look and the watch isn't lost. Only the session's first block counts: Claude's, since the
     /// session was started to run it. A session Rex doesn't know has nothing to report.
     func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
-        let events = try Rex.Lines(Rex.rex(["events", "--all", "--json"]))
+        let events = try Rex.Lines(rex(["events", "--all", "--json"]))
         defer { events.stop() }
         var agents: [String: (fragment: Fragment.ID, block: String)] = [:]
         var now: [Fragment.ID: Report?] = [:]
         for fragment in fragments {
             guard let id = fragment.session?.rexID else { continue }
-            let listed = try Rex.run(Rex.rex(["block", "ls", "-s", id, "--json"]))
+            let listed = try Rex.run(rex(["block", "ls", "-s", id, "--json"]))
             guard listed.status == 0, let block = Rex.firstBlock(in: listed.output) else { continue }
             agents[id] = (fragment.id, block)
-            let status = try Rex.run(Rex.rex(["block", "call", "-s", id, "-b", block, "program_status"]))
+            let status = try Rex.run(rex(["block", "call", "-s", id, "-b", block, "program_status"]))
             if status.status == 0, let state = Rex.state(in: status.output) { now[fragment.id] = state }
         }
         report(now)
@@ -108,8 +113,8 @@ struct Rex: LaunchAction, WatchesState {
     /// Starts a session named after the fragment that runs `command` in `folder`; returns Rex's id for it. A title is
     /// set by a rename, because `rex new` would read one that starts with a dash as a flag.
     private func open(_ fragment: Fragment, in folder: String, running command: [String]) throws -> String {
-        let script = Rex.script(folder: folder, command: command, path: ProcessInfo.processInfo.environment["PATH"])
-        let created = try Rex.run(Rex.new(label: "frag-\(fragment.id)", folder: folder, script: script))
+        let script = Rex.script(folder: folder, command: command, path: environment["PATH"])
+        let created = try Rex.run(new(label: "frag-\(fragment.id)", folder: folder, script: script))
         guard created.status == 0 else { throw Problem("Rex couldn't start the session.\n" + created.output) }
         guard let id = Rex.sessionID(in: created.output) else {
             throw Problem("Rex didn't say which session it started.\n" + created.output)
@@ -122,22 +127,22 @@ struct Rex: LaunchAction, WatchesState {
     /// session saved before Fragments kept Rex's id). Nil when none is running.
     private func running(_ fragment: Fragment, in session: Session) throws -> String? {
         for target in [session.rexID, fragment.title, "frag-\(fragment.id)"].compactMap({ $0 }) {
-            let found = try Rex.run(Rex.rex(["session", "inspect", "--json", "--", target]))
+            let found = try Rex.run(rex(["session", "inspect", "--json", "--", target]))
             if found.status == 0, let id = Rex.sessionID(in: found.output) { return id }
         }
         return nil
     }
 
     private func name(_ id: String, after fragment: Fragment) throws {
-        let renamed = try Rex.run(Rex.rename(sessionID: id, label: Rex.label(for: fragment)))
+        let renamed = try Rex.run(rename(sessionID: id, label: Rex.label(for: fragment)))
         guard renamed.status == 0 else { throw Problem("Rex couldn't rename the session.\n" + renamed.output) }
     }
 
     /// Shows the session in the Rex app; nil when it did, else Rex's reason (no app connected, Remote Control off).
     private func show(_ id: String) -> String? {
-        let clients = try? Rex.run(Rex.rex(["client", "list", "--json"]))
+        let clients = try? Rex.run(rex(["client", "list", "--json"]))
         let client = clients.flatMap { Rex.appClientID(in: $0.output) }
-        guard let selected = try? Rex.run(Rex.select(sessionID: id, client: client)) else { return "rex didn't run." }
+        guard let selected = try? Rex.run(select(sessionID: id, client: client)) else { return "rex didn't run." }
         return selected.status == 0 ? nil : selected.output
     }
 }
@@ -166,10 +171,10 @@ extension Rex {
         fragment.title ?? "frag-\(fragment.id)"
     }
 
-    /// `rex` and its arguments. `FRAGMENTS_REX` names a shell script to run in its place, so tests need neither Rex
-    /// nor Claude. Run through `sh`, because macOS won't execute a file the sandboxed UI test runner wrote.
-    static func rex(_ arguments: [String]) -> [String] {
-        (ProcessInfo.processInfo.environment["FRAGMENTS_REX"].map { ["/bin/sh", $0] } ?? ["rex"]) + arguments
+    /// `rex` and its arguments, or the script `FRAGMENTS_REX` names (`environment`) and the same arguments. Run through
+    /// `sh`, because macOS won't execute a file the sandboxed UI test runner wrote.
+    func rex(_ arguments: [String]) -> [String] {
+        (environment["FRAGMENTS_REX"].map { ["/bin/sh", $0] } ?? ["rex"]) + arguments
     }
 
     /// Runs `command` in `folder`, then drops into a login shell so the window survives. Rex's own PATH comes first,
@@ -186,24 +191,24 @@ extension Rex {
 
     /// Starts a session that runs the script through zsh's login environment, and prints the session as JSON. The
     /// script goes inline: Rex passes arguments through unchanged, so there's no file to write or clean up.
-    static func new(label: String, folder: String, script: String) -> [String] {
+    func new(label: String, folder: String, script: String) -> [String] {
         rex(["new", label, "--cwd", folder, "--shell", "zsh", "--keep-open", "--json", "--", "/bin/sh", "-c", script])
     }
 
     /// Renames a session by Rex's id. `--`, so a label that starts with a dash isn't read as a flag.
-    static func rename(sessionID: String, label: String) -> [String] {
+    func rename(sessionID: String, label: String) -> [String] {
         rex(["session", "rename", "--", sessionID, label])
     }
 
     /// Closes a session by Rex's id, ending what runs in it.
-    static func kill(sessionID: String) -> [String] {
+    func kill(sessionID: String) -> [String] {
         rex(["session", "kill", "--", sessionID])
     }
 
     /// Shows the session in the Rex app; `rex focus` only moves focus inside a session. Names the app client when
     /// known, so a stale client left by an update never makes Rex's default target ambiguous. Needs Remote Control
     /// on in Rex's settings; Rex says so when it is off.
-    static func select(sessionID: String, client: String? = nil) -> [String] {
+    func select(sessionID: String, client: String? = nil) -> [String] {
         rex((client.map { ["-C", $0] } ?? []) + ["do", "session.select", "session_id=\(sessionID)"])
     }
 
