@@ -13,6 +13,7 @@ final class PanelController {
     let model: AppModel
     private let panel: FloatingPanel
     var windowNumber: Int { panel.windowNumber }
+    private var reportTimer: Timer?
 
     init() {
         let store = FragmentStore(directory: Prefs.fragmentsDirectory)
@@ -33,8 +34,12 @@ final class PanelController {
         ActionHost.shared.onChange = { [weak self] actions in
             guard let self else { return }
             model.actions = actions
+            syncWatches()
             // The list may have opened before the actions were compiled (right after launch); ask now.
-            if panel.isVisible, model.mode == .list { syncTitles() }
+            if panel.isVisible, model.mode == .list {
+                syncTitles()
+                syncStates()
+            }
         }
         // `self?.handle(event) ?? event` would also resurrect the keys handle() swallows (nil means both
         // "no self" and "consumed"), handing them to AppKit to beep at; keep the two cases apart.
@@ -61,6 +66,19 @@ final class PanelController {
         model.showList()
         show()
         syncTitles()
+        syncStates()
+    }
+
+    /// Keeps where each launched fragment stands current while the app runs, panel open or not: an action that tells
+    /// is watched from the moment it's compiled, and one Fragments asks is asked every half minute.
+    func startReporting() {
+        guard reportTimer == nil else { return }
+        reportTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.syncStates()
+                self?.syncWatches()  // starts again a watch that stopped
+            }
+        }
     }
 
     func showUpdate(_ update: Update) {
@@ -73,6 +91,24 @@ final class PanelController {
         for run in model.titleRuns {
             ActionHost.shared.titles(run) { [model] titles in model.adoptTitles(titles, asked: run.input.fragments) }
         }
+    }
+
+    /// Asks each action Fragments asks where its fragments stand. One that can't say shows nothing, rather than what it
+    /// said before.
+    private func syncStates() {
+        for run in model.stateRuns {
+            let asked = run.input.fragments
+            ActionHost.shared.states(run) { [model] states in
+                if let states { model.adoptStates(states, asked: asked) } else { model.forgetStates(of: asked) }
+            }
+        }
+    }
+
+    /// Keeps one watch running for each action that tells, with the fragments it started now.
+    private func syncWatches() {
+        ActionHost.shared.watch(
+            model.watchRuns, report: { [model] states, asked in model.adoptStates(states, asked: asked) },
+            ended: { [model] fragments in model.forgetStates(of: fragments) })
     }
 
     private func show() {
@@ -118,9 +154,15 @@ final class PanelController {
         case .start(let run):
             hide()
             let id = run.input.fragment.id
-            ActionHost.shared.start(run) { [model] session in model.started(id, session: session) }
-        case .retitle(let run), .end(let run):
+            ActionHost.shared.start(run) { [weak self, model] session in
+                model.started(id, session: session)
+                self?.syncWatches()  // a new session to watch, or the one attach opened in place of a gone one
+            }
+        case .retitle(let run):
             ActionHost.shared.start(run) { _ in }
+        case .end(let run):
+            ActionHost.shared.start(run) { _ in }
+            syncWatches()  // one fragment fewer to watch
         case .choose(let id, let change, let dictation):
             // ActionHost re-resolves on the defaults change.
             Prefs.updateChoice(for: id, dictation: dictation) { $0.apply(change) }

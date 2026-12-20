@@ -78,6 +78,13 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
         manifest?.icon ?? kind?.icon ?? ActionType.run.icon
     }
 
+    /// How a launch tells where its fragments stand: Fragments asks it, or it tells. Nil for one that doesn't, and for
+    /// any action that isn't a launch.
+    public var reporting: Reporting? {
+        guard kind == .launch else { return nil }
+        return manifest?.reports.flatMap(Reporting.init(rawValue:))
+    }
+
     /// It never answered a manifest: the build failed, and `problem` says how.
     public var didNotCompile: Bool {
         manifest == nil && !isBuilding && problem != nil
@@ -88,7 +95,7 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
         switch verb {
         case .attach: return app
         case .start: return manifest.startBringsAppForward == true ? app : nil
-        case .retitle, .titles, .end: return nil
+        case .retitle, .titles, .end, .states, .watch: return nil
         }
     }
 }
@@ -142,10 +149,12 @@ public struct ActionRun: Equatable, Sendable {
     }
 }
 
-/// What the shell runs when the list opens: `<program> titles`, with every fragment that launch action started.
-public struct TitlesRun: Equatable, Sendable {
+/// What the shell runs with every fragment a launch action started: `<program> titles` when the list opens,
+/// `<program> states` as the list opens and every half minute, `<program> watch` for as long as the app runs.
+public struct LaunchedRun: Equatable, Sendable {
     public var program: URL
-    public var input: TitlesInput
+    public var verb: ActionVerb
+    public var input: LaunchedInput
 }
 
 /// Decides which actions capture offers: merges the bundled ones with yours, applies your choices, and keeps

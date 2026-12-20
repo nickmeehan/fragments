@@ -96,6 +96,7 @@ struct ListView: View {
                             ForEach(Array(model.shown.enumerated()), id: \.element.id) { index, fragment in
                                 Row(
                                     fragment: fragment, icon: model.icon(for: fragment),
+                                    report: model.reports[fragment.id],
                                     jump: AppModel.jumpChords.indices.contains(index)
                                         ? AppModel.jumpChords[index].symbols : nil,
                                     selected: index == model.selection,
@@ -127,6 +128,8 @@ struct ListView: View {
 private struct Row: View {
     let fragment: Fragment
     let icon: String
+    /// What its action last said about where it stands; shown in place of its age.
+    let report: Report?
     /// The chord that opens this row, ⌘1…⌘9; nil past the ninth.
     let jump: String?
     let selected: Bool
@@ -159,9 +162,27 @@ private struct Row: View {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
             }
             Spacer()
-            Text(fragment.createdAt, format: .relative(presentation: .named))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let report, let words = report.words {
+                HStack(spacing: 5) {
+                    if report.state == .needsYou {
+                        Circle()
+                            .fill(.orange)
+                            .frame(width: 7, height: 7)
+                            .accessibilityElement()
+                            .accessibilityLabel("Needs you")
+                            .accessibilityIdentifier("needs-you")
+                    }
+                    Text(words)
+                        .font(.caption)
+                        .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: 260, alignment: .trailing)
+            } else {
+                Text(fragment.createdAt, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(8)
         .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))

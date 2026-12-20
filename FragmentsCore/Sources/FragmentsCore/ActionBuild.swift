@@ -44,6 +44,12 @@ public enum ActionBuild {
         decode(TitlesResult.self, in: output)?.titles
     }
 
+    /// The reports in a launch action's `<program> states` output, or in one line of its `watch`, ignoring anything
+    /// printed around them.
+    public static func states(in output: String) -> [String: Report?]? {
+        decode(StatesResult.self, in: output)?.states
+    }
+
     private static func decode<T: Decodable>(_ type: T.Type, in output: String) -> T? {
         guard let start = output.firstIndex(of: "{"), let end = output.lastIndex(of: "}"), start < end else {
             return nil

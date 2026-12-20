@@ -169,6 +169,25 @@ private func temporaryStore() -> FragmentStore {
     @Test func theCommandQuotesEachArgumentAfterThePath() {
         #expect(LoginShell.command(["/a b/action", "it's"]) == LoginShell.pathLine + "; '/a b/action' 'it'\\''s'")
     }
+
+    /// A program that runs as long as the app does takes the shell's place, so stopping it doesn't orphan it.
+    @Test func aProgramCanReplaceTheShell() {
+        #expect(
+            LoginShell.command(["/a/action", "watch"], replacingShell: true)
+                == LoginShell.pathLine + "; exec '/a/action' 'watch'")
+    }
+}
+
+@Suite struct ReportTests {
+    /// A row says the action's words, else the state's own; idle with nothing to say says nothing.
+    @Test func aRowSaysTheActionsWordsElseTheStatesOwn() {
+        #expect(Report(.needsYou, because: "asking to run ls").words == "asking to run ls")
+        #expect(Report(.needsYou).words == "needs you")
+        #expect(Report(.working, because: "").words == "working")
+        #expect(Report(.done).words == "done")
+        #expect(Report(.idle).words == nil)
+        #expect(Report(.idle, because: "waiting for a prompt").words == "waiting for a prompt")
+    }
 }
 
 @MainActor @Suite struct AppModelTests {
@@ -539,6 +558,81 @@ private func temporaryStore() -> FragmentStore {
         let runs = model.titleRuns
         #expect(runs.map(\.program.path) == ["/cache/yours/ticket/action"])
         #expect(runs.first?.input.fragments.map(\.id) == ["20260101-000002-0000", "20260101-000001-0000"])
+    }
+
+    /// Chore is asked for its state, Pager tells it, Ticket does neither.
+    private func makeReportingModel() -> AppModel {
+        let model = makeModel()
+        func launch(_ id: String, chord: String, reports: Reporting?) -> FoundAction {
+            FoundAction(
+                id: id, origin: .yours, program: URL(filePath: "/cache/yours/\(id)/action"),
+                build: .built(Manifest(name: id, chord: chord, type: "launch", reports: reports?.rawValue)))
+        }
+        model.actions = ActionCatalog.resolve(
+            [
+                launch("chore", chord: "cmd+j", reports: .asked), launch("pager", chord: "cmd+p", reports: .told),
+                launch("ticket", chord: "cmd+t", reports: nil),
+            ],
+            choices: [:])
+        return model
+    }
+
+    /// An action Fragments asks gets `states`, one that tells gets `watch`, each with every fragment it started. They
+    /// read the folder, not the list, so they work with the panel shut.
+    @Test func eachReportingActionIsAskedOrWatchedWithEveryFragmentItStarted() throws {
+        let model = makeReportingModel()
+        try model.store.save(
+            Fragment(id: "20260101-000001-0000", text: "a", action: "chore", session: Session(id: "1")))
+        try model.store.save(
+            Fragment(id: "20260101-000002-0000", text: "b", action: "pager", session: Session(id: "2")))
+        try model.store.save(
+            Fragment(id: "20260101-000003-0000", text: "c", action: "pager", session: Session(id: "3")))
+        try model.store.save(
+            Fragment(id: "20260101-000004-0000", text: "d", action: "ticket", session: Session(id: "4")))
+        try model.store.save(Fragment(id: "20260101-000005-0000", text: "e", action: "pager"))
+        #expect(model.stateRuns.map(\.program.path) == ["/cache/yours/chore/action"])
+        #expect(model.stateRuns.map(\.verb) == [.states])
+        #expect(model.stateRuns.first?.input.fragments.map(\.id) == ["20260101-000001-0000"])
+        #expect(model.watchRuns.map(\.program.path) == ["/cache/yours/pager/action"])
+        #expect(model.watchRuns.map(\.verb) == [.watch])
+        #expect(
+            model.watchRuns.first?.input.fragments.map(\.id) == ["20260101-000003-0000", "20260101-000002-0000"])
+    }
+
+    /// A whole answer replaces what was known about the fragments it was for; a change touches only its own, and nil
+    /// takes a report back. A failed ask forgets.
+    @Test func reportsAreKeptUntilTakenBackLeftOutOrForgotten() {
+        let model = makeReportingModel()
+        let fragments = (1...3).map {
+            Fragment(id: "20260101-00000\($0)-0000", text: "\($0)", action: "pager", session: Session(id: "\($0)"))
+        }
+        let ids = fragments.map(\.id)
+        model.adoptStates(
+            [ids[0]: Report(.working), ids[1]: Report(.needsYou, because: "asking"), ids[2]: Report(.done)],
+            asked: fragments)
+        model.adoptStates([ids[0]: Report(.needsYou, because: "asking to run ls"), ids[2]: nil])
+        #expect(
+            model.reports == [
+                ids[0]: Report(.needsYou, because: "asking to run ls"), ids[1]: Report(.needsYou, because: "asking"),
+            ])
+        model.adoptStates([ids[1]: Report(.working)], asked: fragments)
+        #expect(model.reports == [ids[1]: Report(.working)])
+        model.forgetStates(of: [fragments[1]])
+        #expect(model.reports.isEmpty)
+    }
+
+    /// ⌘D drops what was said about the fragment it trashes.
+    @Test func trashingAFragmentForgetsItsReport() throws {
+        let model = makeReportingModel()
+        let fragment = Fragment(id: "20260101-000001-0000", text: "a", action: "pager", session: Session(id: "1"))
+        try model.store.save(fragment)
+        model.adoptStates([fragment.id: Report(.needsYou)])
+        model.showList()
+        guard case .end = model.handle(.command(AppModel.trashChord)) else {
+            Issue.record("expected end")
+            return
+        }
+        #expect(model.reports.isEmpty)
     }
 
     /// A name changed where the session runs becomes the title; nil clears it. A title you changed here since the

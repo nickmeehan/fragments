@@ -58,10 +58,55 @@ private func launch(_ verb: String, _ fragment: Fragment) throws -> Data? {
 }
 
 private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
-    let data = try ActionWire.encoder.encode(TitlesInput(fragments: fragments))
+    try launched("titles", fragments, as: Ticket.self)
+}
+
+/// Answers a verb for every fragment at once, as `A`'s program would; `emit` gets each line `watch` prints.
+private func launched<A: LaunchAction>(
+    _ verb: String, _ fragments: [Fragment], as action: A.Type, emit: @escaping @Sendable (Data) -> Void = { _ in }
+) throws -> Data? {
+    let data = try ActionWire.encoder.encode(LaunchedInput(fragments: fragments))
     return try ActionProgram.respond(
-        to: "titles", input: { data }, as: Ticket.self, type: .launch, titles: ActionProgram.titles,
-        perform: ActionProgram.launch)
+        to: verb, input: { data }, as: A.self, type: .launch,
+        launched: { action, verb, fragments, emit in
+            try ActionProgram.launched(action, verb, fragments, emit: emit)
+        }, emit: emit, perform: { action, verb, fragment in try ActionProgram.launch(action, verb, fragment) })
+}
+
+/// A launch that can only be asked, the way a reminder would be: due ones need you.
+private struct Chore: ReportsState {
+    static let name = "Chore"
+    static let chord: Chord = "cmd+j"
+
+    func start(_ fragment: Fragment) throws -> Session { Session(id: "C-\(fragment.id)") }
+    func attach(_ fragment: Fragment, to session: Session) throws -> Session { session }
+    func states(of fragments: [Fragment]) throws -> [Fragment.ID: Report] {
+        Dictionary(uniqueKeysWithValues: fragments.map { ($0.id, Report(.needsYou, because: "due today")) })
+    }
+}
+
+/// A launch that tells: it reports every fragment working, then takes the first one's report back.
+private struct Pager: WatchesState {
+    static let name = "Pager"
+    static let chord: Chord = "cmd+p"
+
+    func start(_ fragment: Fragment) throws -> Session { Session(id: "P-\(fragment.id)") }
+    func attach(_ fragment: Fragment, to session: Session) throws -> Session { session }
+    func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
+        report(Dictionary(uniqueKeysWithValues: fragments.map { ($0.id, Report(.working)) }))
+        if let first = fragments.first { report([first.id: nil]) }
+    }
+}
+
+/// What `watch` prints before it returns or throws, as a program's stdout would hold it.
+private func watched<A: LaunchAction>(_ fragments: [Fragment], as action: A.Type) throws -> String {
+    let url = FileManager.default.temporaryDirectory.appending(path: "watch-\(UUID().uuidString)")
+    _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let stdout = try FileHandle(forWritingTo: url)
+    _ = try? launched("watch", fragments, as: A.self, emit: { stdout.write($0) })
+    try stdout.close()
+    return try String(contentsOf: url, encoding: .utf8)
 }
 
 private struct Listen: DictationTool {
@@ -201,6 +246,58 @@ private struct Listen: DictationTool {
         let output = try #require(try launchTitles([started, sample]))
         #expect(try ActionWire.decoder.decode(TitlesResult.self, from: output) == TitlesResult(titles: [:]))
         #expect(throws: ActionProgram.Failure.self) { try respond("titles", ActionInput(fragment: sample)) }
+    }
+
+    /// The manifest says who reports and how, so Fragments asks only those that answer and watches only those that
+    /// tell.
+    @Test func theManifestSaysHowAnActionReports() {
+        #expect(ActionProgram.manifest(of: Chore.self, type: .launch).reports == "asked")
+        #expect(ActionProgram.manifest(of: Pager.self, type: .launch).reports == "told")
+        #expect(ActionProgram.manifest(of: Ticket.self, type: .launch).reports == nil)
+        #expect(ActionProgram.manifest(of: Remind.self, type: .run).reports == nil)
+    }
+
+    @Test func statesAnswerForEveryFragmentAtOnce() throws {
+        var other = sample
+        other.id = "20261111-090000-00fe"
+        let output = try #require(try launched("states", [sample, other], as: Chore.self))
+        #expect(
+            try ActionWire.decoder.decode(StatesResult.self, from: output)
+                == StatesResult(states: [
+                    sample.id: Report(.needsYou, because: "due today"),
+                    other.id: Report(.needsYou, because: "due today"),
+                ]))
+    }
+
+    /// Watch prints a line at each report, and nothing once it returns.
+    @Test func watchPrintsALineAtEachReport() throws {
+        var other = sample
+        other.id = "20261111-090000-00fe"
+        #expect(try launched("watch", [sample], as: Pager.self) == nil)
+        #expect(
+            try watched([sample, other], as: Pager.self) == """
+                {"states":{"\(other.id)":{"state":"working"},"\(sample.id)":{"state":"working"}}}
+                {"states":{"\(sample.id)":null}}
+
+                """)
+    }
+
+    /// One that doesn't report says so, rather than answering with nothing.
+    @Test func anActionThatDoesNotReportRefusesStatesAndWatch() {
+        #expect(throws: ActionProgram.Failure.self) { try launched("states", [sample], as: Ticket.self) }
+        #expect(throws: ActionProgram.Failure.self) { try launched("watch", [sample], as: Ticket.self) }
+        #expect(throws: ActionProgram.Failure.self) { try launched("states", [sample], as: Pager.self) }
+        #expect(throws: ActionProgram.Failure.self) { try respond("states", ActionInput(fragment: sample)) }
+    }
+
+    /// A state, a because, and a report taken back all survive the wire.
+    @Test func reportsSurviveTheWire() throws {
+        let result = StatesResult(states: ["a": Report(.needsYou, because: "asking to run ls"), "b": nil])
+        let data = try ActionWire.encoder.encode(result)
+        #expect(
+            String(decoding: data, as: UTF8.self)
+                == #"{"states":{"a":{"because":"asking to run ls","state":"needsYou"},"b":null}}"#)
+        #expect(try ActionWire.decoder.decode(StatesResult.self, from: data) == result)
     }
 
     /// Null means "no title" and an absent id means "can't tell": both survive the wire.
@@ -697,6 +794,26 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions[1].problem == "Remind uses ⌘⌃↩.")
     }
 
+    /// Only a launch reports, and only in a way this Fragments knows; anything else is read as not reporting.
+    @Test func aLaunchSaysWhetherItIsAskedOrTells() {
+        func reporting(_ id: String, chord: String, type: String = "launch", reports: String?) -> FoundAction {
+            FoundAction(
+                id: id, origin: .yours, program: URL(filePath: "/cache/yours/\(id)/action"),
+                build: .built(Manifest(name: id, chord: chord, type: type, reports: reports)))
+        }
+        let actions = ActionCatalog.resolve(
+            [
+                reporting("asked", chord: "cmd+a", reports: "asked"),
+                reporting("told", chord: "cmd+b", reports: "told"),
+                reporting("quiet", chord: "cmd+d", reports: nil),
+                reporting("newer", chord: "cmd+e", reports: "telepathy"),
+                reporting("run", chord: "cmd+f", type: "run", reports: "asked"),
+            ],
+            choices: [:])
+        let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0.reporting) })
+        #expect(byID == ["asked": .asked, "told": .told, "quiet": nil, "newer": nil, "run": nil])
+    }
+
     @Test func turningOneOffFreesItsChord() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+control+return"), found("standup", chord: "cmd+control+return")],
@@ -799,12 +916,14 @@ private func bytes(_ parts: String...) -> Data {
             ],
             choices: [:])
         let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0) })
-        let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end]
+        let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end, .states, .watch]
         #expect(
-            verbs.map { byID["behind"]?.appToBringForward(after: $0) } == [nil, "com.example.behind", nil, nil, nil])
+            verbs.map { byID["behind"]?.appToBringForward(after: $0) } == [
+                nil, "com.example.behind", nil, nil, nil, nil, nil,
+            ])
         #expect(
             verbs.map { byID["front"]?.appToBringForward(after: $0) } == [
-                "com.example.front", "com.example.front", nil, nil, nil,
+                "com.example.front", "com.example.front", nil, nil, nil, nil, nil,
             ])
         #expect(verbs.allSatisfy { byID["old"]?.appToBringForward(after: $0) == nil })
         #expect(verbs.allSatisfy { byID["run"]?.appToBringForward(after: $0) == nil })
@@ -879,6 +998,16 @@ private func bytes(_ parts: String...) -> Data {
         let output = "zprofile says hi\n{\"session\":{\"folder\":\"/p\",\"id\":\"T-1\"}}\n"
         #expect(ActionBuild.session(in: output) == Session(id: "T-1", folder: "/p"))
         #expect(ActionBuild.session(in: "no json here") == nil)
+    }
+
+    @Test func reportsAreReadThroughLoginShellNoise() {
+        let output =
+            "zprofile says hi\n" + #"{"states":{"a":{"because":"asking","state":"needsYou"},"b":null}}"# + "\n"
+        let states = ActionBuild.states(in: output)
+        #expect(states?["a"] == .some(Report(.needsYou, because: "asking")))
+        #expect(states?["b"] == .some(nil))
+        #expect(states?.count == 2)
+        #expect(ActionBuild.states(in: "no json here") == nil)
     }
 
     @Test func theManifestIsReadThroughLoginShellNoise() {

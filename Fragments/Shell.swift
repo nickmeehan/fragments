@@ -44,4 +44,47 @@ enum Shell {
         log.info("\(argv.joined(separator: " "), privacy: .public) → \(process.terminationStatus)")
         return (process.terminationStatus, output)
     }
+
+    /// Starts `argv` for as long as it runs, in the login shell's place so stopping the process stops the program.
+    /// `input` goes to its stdin; `line` gets each line it prints, off the main thread; `ended` follows its last line.
+    /// Nil when it couldn't start.
+    static func stream(
+        _ argv: [String], input: Data, line: @escaping @Sendable (String) -> Void,
+        ended: @escaping @Sendable () -> Void
+    ) -> Process? {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/zsh")
+        process.arguments = ["-lc", LoginShell.command(argv, replacingShell: true)]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        let stdin = Pipe()
+        process.standardInput = stdin
+        do {
+            try process.run()
+        } catch {
+            log.info(
+                "\(argv.joined(separator: " "), privacy: .public) → \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        let writing = stdin.fileHandleForWriting
+        let reading = output.fileHandleForReading
+        let command = argv.joined(separator: " ")
+        Task.detached(priority: .utility) {
+            writing.write(input)  // here, not on the caller's thread: a long input waits until the program reads it
+            try? writing.close()
+            var last = ""
+            do {
+                for try await text in reading.bytes.lines {
+                    last = text
+                    line(text)
+                }
+            } catch {
+                last = "\(error)"
+            }
+            Shell.log.info("\(command, privacy: .public) → ended after: \(last)")
+            ended()
+        }
+        return process
+    }
 }

@@ -90,6 +90,10 @@ public final class AppModel {
     public private(set) var listFilter = ""
     /// The update the update view shows.
     public private(set) var update: Update?
+    /// By fragment id, what its launch action last said about where it stands: the list shows its words and marks the
+    /// ones that need you. Only in memory, and never on the fragment: the action is asked again, or watched, as soon
+    /// as the app starts.
+    public private(set) var reports: [Fragment.ID: Report] = [:]
     /// ↩ was pressed in the update view and the install hasn't failed: the app relaunches when it's done.
     public private(set) var isInstalling = false
     /// Why the last install stopped; ↩ tries again.
@@ -207,13 +211,44 @@ public final class AppModel {
     }
 
     /// What the shell asks when the list opens: each launch action, with every fragment it started, for `titles`.
-    public var titleRuns: [TitlesRun] {
-        actions.filter { $0.kind == .launch }.compactMap { action in
+    public var titleRuns: [LaunchedRun] {
+        runs(.titles, for: actions.filter { $0.kind == .launch }, in: fragments)
+    }
+
+    /// What the shell asks as the list opens and every half minute, panel open or not: each launch action Fragments
+    /// asks for state, with every fragment it started, for `states`.
+    public var stateRuns: [LaunchedRun] {
+        runs(.states, for: actions.filter { $0.reporting == .asked }, in: (try? store.all()) ?? [])
+    }
+
+    /// What the shell keeps running: each launch action that tells its state, with every fragment it started, for
+    /// `watch`. When a launch starts or ends, its run here changes, and the shell runs the new one in its place.
+    public var watchRuns: [LaunchedRun] {
+        runs(.watch, for: actions.filter { $0.reporting == .told }, in: (try? store.all()) ?? [])
+    }
+
+    private func runs(_ verb: ActionVerb, for actions: [ActionInfo], in fragments: [Fragment]) -> [LaunchedRun] {
+        actions.compactMap { action in
             let launched = fragments.filter { $0.action == action.id && $0.session != nil }
             guard !launched.isEmpty else { return nil }
-            return TitlesRun(
-                program: action.program, input: TitlesInput(fragments: launched, settings: action.settings))
+            return LaunchedRun(
+                program: action.program, verb: verb,
+                input: LaunchedInput(fragments: launched, settings: action.settings))
         }
+    }
+
+    /// A launch action reported where its fragments stand: keeps each report, and drops each one it took back (nil).
+    /// `asked` are the fragments a whole answer was for, `states` or the first line of `watch`: one it left out has
+    /// nothing to report.
+    public func adoptStates(_ states: [Fragment.ID: Report?], asked: [Fragment] = []) {
+        for fragment in asked where states[fragment.id] == nil { reports[fragment.id] = nil }
+        for (id, report) in states { reports[id] = report }
+    }
+
+    /// The action couldn't say, or stopped watching: drop what it said about these, rather than show a state that may
+    /// be stale.
+    public func forgetStates(of fragments: [Fragment]) {
+        for fragment in fragments { reports[fragment.id] = nil }
     }
 
     /// A launch action answered `titles` for `asked`: saves each title that changed where the session runs, unless
@@ -439,6 +474,7 @@ public final class AppModel {
         reload()
         selection = min(selection, max(shown.count - 1, 0))
         guard trashed else { return .handled }
+        reports[fragment.id] = nil
         return launchRun(.end, fragment).map { .end($0) } ?? .handled
     }
 

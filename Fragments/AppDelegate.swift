@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Prefs.register()
         Prefs.moveClaudeCodeSettingsToRex()
         registerHotKeys()
+        panel.startReporting()  // so the list knows what needs you the first time it opens
         ActionHost.shared.refresh()  // compile what changed now, so the first capture has its actions
         UNUserNotificationCenter.current().delegate = self
         Updater.shared.start()
@@ -24,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let i = arguments.firstIndex(of: "--snapshot"), i + 1 < arguments.count {
             Snapshot.run(into: URL(filePath: arguments[i + 1]), panel: panel)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ActionHost.shared.stopWatching()
     }
 
     /// Clicking the update notification opens the update view. Clicked after Fragments quit, it relaunches the app,

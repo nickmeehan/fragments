@@ -22,6 +22,10 @@ enum Snapshot {
                 try await capture("kickoffs", into: directory, panel: panel)
                 model.setKickoffFilter("co")
                 try await capture("kickoffs-filtered", into: directory, panel: panel)
+                // The list shows where each launched fragment stands, once its action has said.
+                for _ in 0..<50 where ActionHost.shared.isWatchStarting {
+                    try await Task.sleep(for: .milliseconds(200))
+                }
                 panel.showList()
                 try await capture("list", into: directory, panel: panel)
                 _ = model.handle(.command(AppModel.titleChord))

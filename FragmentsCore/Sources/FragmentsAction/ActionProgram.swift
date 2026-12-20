@@ -15,11 +15,15 @@ public struct Manifest: Codable, Equatable, Sendable {
     public var icon: String?
     public var appBundleID: String?
     public var startBringsAppForward: Bool?
+    /// A `Reporting`: how a launch tells Fragments where its fragments stand. Nil when it doesn't. A string for the
+    /// same reason as `type`.
+    public var reports: String?
     public var settings: [SettingSpec]
 
     public init(
         protocol: Int = Manifest.currentProtocol, name: String, chord: String, type: String, icon: String? = nil,
-        appBundleID: String? = nil, startBringsAppForward: Bool? = nil, settings: [SettingSpec] = []
+        appBundleID: String? = nil, startBringsAppForward: Bool? = nil, reports: String? = nil,
+        settings: [SettingSpec] = []
     ) {
         self.protocol = `protocol`
         self.name = name
@@ -28,14 +32,21 @@ public struct Manifest: Codable, Equatable, Sendable {
         self.icon = icon
         self.appBundleID = appBundleID
         self.startBringsAppForward = startBringsAppForward
+        self.reports = reports
         self.settings = settings
     }
 }
 
-/// What Fragments asks of an action's program, with an `ActionInput` on stdin (a `TitlesInput` for `titles`). Only a
-/// launch action attaches, retitles, answers for titles or ends.
+/// What Fragments asks of an action's program, with an `ActionInput` on stdin (a `LaunchedInput` for `titles`,
+/// `states` and `watch`). Only a launch action attaches, retitles, answers for titles or ends; only one that reports
+/// state answers `states` or `watch`.
 public enum ActionVerb: String, Codable, Sendable {
-    case start, attach, retitle, titles, end
+    case start, attach, retitle, titles, end, states, watch
+
+    /// Answered for every fragment the action launched at once, from a `LaunchedInput`.
+    var isForEveryFragment: Bool {
+        self == .titles || self == .states || self == .watch
+    }
 }
 
 /// What Fragments sends on stdin when a chord starts an action (`<program> start`), when ↩ in the list comes
@@ -69,9 +80,9 @@ public struct LaunchResult: Codable, Equatable, Sendable {
     }
 }
 
-/// What Fragments sends for `<program> titles` when the list opens: every fragment the action launched, so one run
-/// answers for all of them.
-public struct TitlesInput: Codable, Equatable, Sendable {
+/// What Fragments sends for `<program> titles` when the list opens, and for `states` and `watch`: every fragment the
+/// action launched, so one run answers for all of them.
+public struct LaunchedInput: Codable, Equatable, Sendable {
     public var fragments: [Fragment]
     public var settings: [String: String]
 
@@ -117,22 +128,31 @@ enum ActionProgram {
         return Manifest(
             name: A.name, chord: A.chord.rawValue, type: type.rawValue, icon: A.icon,
             appBundleID: launch.flatMap { $0.appBundleID.isEmpty ? nil : $0.appBundleID },
-            startBringsAppForward: launch?.startBringsAppForward,
+            startBringsAppForward: launch?.startBringsAppForward, reports: reporting(of: A.self)?.rawValue,
             settings: Settings.specs(of: A()))
     }
 
-    /// Answers one verb. Pure apart from `perform` and `titles`, so tests drive it without a process. Each returns
-    /// what to print, if anything; `titles` answers its verb with every fragment at once.
+    /// Told when it watches, asked when it can only be asked; an action that does both is watched.
+    static func reporting<A: Action>(of action: A.Type) -> Reporting? {
+        if A.self is any WatchesState.Type { return .told }
+        if A.self is any ReportsState.Type { return .asked }
+        return nil
+    }
+
+    /// Answers one verb. Pure apart from `perform` and `launched`, so tests drive it without a process. Each returns
+    /// what to print, if anything; `launched` answers a verb for every fragment at once, and `emit` prints each line
+    /// `watch` reports while it runs.
     static func respond<A: Action>(
-        to verb: String?, input: () -> Data, as action: A.Type, type: ActionType,
-        titles: ((A, [Fragment]) throws -> Data)? = nil, perform: (A, ActionVerb, Fragment) throws -> Data?
+        to verb: String?, input: () -> Data, as action: A.Type, type: ActionType, launched: Launched<A>? = nil,
+        emit: @escaping @Sendable (Data) -> Void = { _ in }, perform: (A, ActionVerb, Fragment) throws -> Data?
     ) throws -> Data? {
         if verb == "manifest" { return try ActionWire.encoder.encode(manifest(of: A.self, type: type)) }
         guard let verb = verb.flatMap(ActionVerb.init(rawValue:)) else {
             throw Failure(
                 description:
                     "usage: \(CommandLine.arguments.first ?? "action") manifest | start < input.json | attach < input.json"
-                    + " | retitle < input.json | titles < input.json | end < input.json"
+                    + " | retitle < input.json | titles < input.json | end < input.json | states < input.json"
+                    + " | watch < input.json"
             )
         }
         guard verb == .start || type == .launch else {
@@ -140,10 +160,10 @@ enum ActionProgram {
                 description: "Only a launch action can \(verb.rawValue); \(A.name) hands the thought off and is done.")
         }
         let action = A()
-        if verb == .titles {
-            let request = try read(TitlesInput.self, from: input())
+        if verb.isForEveryFragment {
+            let request = try read(LaunchedInput.self, from: input())
             Settings.fill(action, from: request.settings)
-            return try titles?(action, request.fragments)
+            return try launched?(action, verb, request.fragments, emit)
         }
         let request = try read(ActionInput.self, from: input())
         Settings.fill(action, from: request.settings)
@@ -188,25 +208,60 @@ enum ActionProgram {
         case .attach: return try ActionWire.encoder.encode(LaunchResult(session: action.attach(fragment, to: session)))
         case .retitle: try action.retitle(fragment, in: session)
         case .end: try action.end(fragment, in: session)
-        case .start, .titles: break  // start is answered above, titles by `titles` with every fragment at once
+        case .start, .titles, .states, .watch: break  // start is answered above, the rest by `launched`
         }
         return nil
     }
 
-    /// `titles` for every fragment the action launched, as one answer.
-    static func titles<A: LaunchAction>(_ action: A, _ fragments: [Fragment]) throws -> Data {
-        try ActionWire.encoder.encode(TitlesResult(titles: action.titles(of: fragments)))
+    /// A verb for every fragment the action launched at once, with a way to print a line while it runs.
+    typealias Launched<A> = (A, ActionVerb, [Fragment], _ emit: @escaping @Sendable (Data) -> Void) throws -> Data?
+
+    /// A launch's verbs for every fragment it launched: `titles` and `states` print one answer; `watch` prints a line
+    /// at each report until it returns.
+    static func launched<A: LaunchAction>(
+        _ action: A, _ verb: ActionVerb, _ fragments: [Fragment], emit: @escaping @Sendable (Data) -> Void
+    ) throws -> Data? {
+        switch verb {
+        case .titles:
+            return try ActionWire.encoder.encode(TitlesResult(titles: action.titles(of: fragments)))
+        case .states:
+            guard let reporter = action as? any ReportsState else { throw doesNotReport(A.self, verb) }
+            let states = try reporter.states(of: fragments).mapValues { Optional($0) }
+            return try ActionWire.encoder.encode(StatesResult(states: states))
+        case .watch:
+            guard let watcher = action as? any WatchesState else { throw doesNotReport(A.self, verb) }
+            try watcher.watch(fragments) { states in
+                guard let line = try? ActionWire.encoder.encode(StatesResult(states: states)) else { return }
+                emit(line + Data("\n".utf8))
+            }
+            return nil
+        case .start, .attach, .retitle, .end:
+            return nil  // one fragment each, answered by `launch`
+        }
+    }
+
+    /// `states` goes only to an action that conforms to `ReportsState`, `watch` to one that conforms to `WatchesState`.
+    private static func doesNotReport<A: Action>(_ action: A.Type, _ verb: ActionVerb) -> Failure {
+        Failure(
+            description:
+                "\(A.name) doesn't answer \(verb.rawValue): it isn't a \(verb == .watch ? "WatchesState" : "ReportsState")."
+        )
     }
 
     static func main<A: Action>(
-        _ action: A.Type, type: ActionType, titles: ((A, [Fragment]) throws -> Data)? = nil,
+        _ action: A.Type, type: ActionType, launched: Launched<A>? = nil,
         perform: (A, ActionVerb, Fragment) throws -> Data?
     ) {
+        let lines = NSLock()  // `watch` may report from any thread: one whole line at a time
         finish {
             try respond(
                 to: CommandLine.arguments.dropFirst().first,
-                input: { FileHandle.standardInput.readDataToEndOfFile() }, as: A.self, type: type, titles: titles,
-                perform: perform)
+                input: { FileHandle.standardInput.readDataToEndOfFile() }, as: A.self, type: type, launched: launched,
+                emit: { line in
+                    lines.lock()
+                    defer { lines.unlock() }
+                    FileHandle.standardOutput.write(line)
+                }, perform: perform)
         }
     }
 

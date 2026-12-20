@@ -11,7 +11,8 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   compile), `LoginShell` (how the app runs a program with the user's PATH), `KeyCombo`. Everything here runs under
   `swift test` in seconds. Put logic here first.
 - `FragmentsCore/Sources/FragmentsAction/` — what every action imports: `Fragment`, `Session`, the
-  `OpenAction`/`RunAction`/`LaunchAction` protocols and `DictationTool`, `@Setting`, the JSON both sides speak. Foundation only: the app
+  `OpenAction`/`RunAction`/`LaunchAction` protocols and `DictationTool`, `ReportsState`/`WatchesState` and the `Report`
+  a launch gives on where its fragment stands, `@Setting`, the JSON both sides speak. Foundation only: the app
   ships it as source and compiles it with the user's `swiftc`, so it must build on its own. Changing it changes a
   public interface (`Manifest.protocol`).
 - `FragmentsCore/Actions/*.swift` — the bundled actions, one file each (Cowork, which hands the thought to a Claude

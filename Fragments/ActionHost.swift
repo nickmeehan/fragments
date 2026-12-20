@@ -3,8 +3,8 @@ import FragmentsCore
 import Observation
 
 /// Finds the actions, compiles the ones whose source changed with the user's swiftc, and runs an action's
-/// program when its chord is pressed. Which actions capture offers is Core's decision (`ActionCatalog`); this is
-/// the file and process work around it.
+/// program when its chord is pressed, when the list asks, and for as long as an action watches. Which actions capture
+/// offers is Core's decision (`ActionCatalog`); this is the file and process work around it.
 @MainActor @Observable
 final class ActionHost {
     static let shared = ActionHost()
@@ -21,6 +21,22 @@ final class ActionHost {
     /// Still listing or compiling; the snapshot tour waits for it so the actions it images exist.
     var isRefreshing: Bool { refreshing }
     @ObservationIgnored private var refreshAgain = false
+
+    /// A launch action's `watch`, running while the app does.
+    private struct Watcher {
+        var run: LaunchedRun
+        var process: Process
+        /// Tells this watch's lines from those of the one it replaced.
+        var id: Int
+        /// Its first line, where every fragment stands, has come.
+        var heard = false
+    }
+
+    /// By program: one watch per action that tells.
+    @ObservationIgnored private var watchers: [URL: Watcher] = [:]
+    @ObservationIgnored private var watchersStarted = 0
+    /// A watch started and hasn't said where its fragments stand yet; the snapshot tour waits for it.
+    var isWatchStarting: Bool { watchers.values.contains { !$0.heard } }
 
     /// `~/.fragments/actions`, or under `FRAGMENTS_DIR` when that is set.
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
@@ -109,13 +125,82 @@ final class ActionHost {
 
     /// Asks a launch action what its sessions are called now; `adopt` gets the answer. Quiet when it fails: the list
     /// keeps the titles it has.
-    func titles(_ run: TitlesRun, adopt: @escaping @MainActor @Sendable ([String: String?]) -> Void) {
+    func titles(_ run: LaunchedRun, adopt: @escaping @MainActor @Sendable ([String: String?]) -> Void) {
         Task.detached(priority: .utility) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
-            let result = Shell.run([run.program.path, ActionVerb.titles.rawValue], input: input, timeout: 10)
+            let result = Shell.run([run.program.path, run.verb.rawValue], input: input, timeout: 10)
             guard result.status == 0, let titles = ActionBuild.titles(in: result.output) else { return }
             await adopt(titles)
         }
+    }
+
+    /// Asks a launch action where its fragments stand; `answer` gets what it said, or nil when it couldn't say.
+    func states(_ run: LaunchedRun, answer: @escaping @MainActor @Sendable ([String: Report?]?) -> Void) {
+        Task.detached(priority: .utility) {
+            let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
+            let result = Shell.run([run.program.path, run.verb.rawValue], input: input, timeout: 10)
+            await answer(result.status == 0 ? ActionBuild.states(in: result.output) : nil)
+        }
+    }
+
+    /// Keeps one `watch` running for each of `runs`, and only those: a run whose fragments changed replaces the watch
+    /// with the old ones. `report` gets each line the action prints, with the fragments it was for when it's the first,
+    /// a whole answer. `ended` gets the fragments of a watch that stopped by itself, or that nothing needs any more.
+    func watch(
+        _ runs: [LaunchedRun], report: @escaping @MainActor @Sendable ([String: Report?], _ asked: [Fragment]) -> Void,
+        ended: @escaping @MainActor @Sendable ([Fragment]) -> Void
+    ) {
+        let wanted = Dictionary(runs.map { ($0.program, $0) }, uniquingKeysWith: { first, _ in first })
+        for (program, watcher) in watchers where wanted[program] != watcher.run {
+            watcher.process.terminate()
+            watchers[program] = nil
+            if wanted[program] == nil { ended(watcher.run.input.fragments) }
+        }
+        for (program, run) in wanted where watchers[program] == nil {
+            watchersStarted += 1
+            let id = watchersStarted
+            let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
+            let process = Shell.stream(
+                [program.path, run.verb.rawValue], input: input,
+                line: { line in
+                    guard let states = ActionBuild.states(in: line) else { return }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.heard(states, from: run, watch: id, report: report) }
+                    }
+                },
+                ended: {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.watchEnded(run, watch: id, ended: ended) }
+                    }
+                })
+            guard let process else {
+                ended(run.input.fragments)
+                continue
+            }
+            watchers[program] = Watcher(run: run, process: process, id: id)
+        }
+    }
+
+    /// Stops every watch, so none outlives the app.
+    func stopWatching() {
+        for watcher in watchers.values { watcher.process.terminate() }
+        watchers = [:]
+    }
+
+    private func heard(
+        _ states: [String: Report?], from run: LaunchedRun, watch id: Int,
+        report: @MainActor ([String: Report?], _ asked: [Fragment]) -> Void
+    ) {
+        guard var watcher = watchers[run.program], watcher.id == id else { return }  // one since replaced
+        report(states, watcher.heard ? [] : run.input.fragments)
+        watcher.heard = true
+        watchers[run.program] = watcher
+    }
+
+    private func watchEnded(_ run: LaunchedRun, watch id: Int, ended: @MainActor ([Fragment]) -> Void) {
+        guard watchers[run.program]?.id == id else { return }  // stopped here, and replaced or no longer wanted
+        watchers[run.program] = nil
+        ended(run.input.fragments)
     }
 
     private static func fail(_ message: String, _ detail: String) {

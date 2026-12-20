@@ -12,9 +12,10 @@ public enum LoginShell {
     public static let pathLine =
         #"export PATH="\#(rexBinDir):$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""#
 
-    /// What `zsh -lc` runs for `argv`: the PATH, then the program with each argument quoted.
-    public static func command(_ argv: [String]) -> String {
-        pathLine + "; " + argv.map(\.shellQuoted).joined(separator: " ")
+    /// What `zsh -lc` runs for `argv`: the PATH, then the program with each argument quoted. With `replacingShell`,
+    /// the program takes the shell's place, so stopping the process stops the program.
+    public static func command(_ argv: [String], replacingShell: Bool = false) -> String {
+        pathLine + "; " + (replacingShell ? "exec " : "") + argv.map(\.shellQuoted).joined(separator: " ")
     }
 }
 
