@@ -25,6 +25,17 @@ final class CaptureFlowTests: XCTestCase {
         return app
     }
 
+    /// The list of a new launch, once the app has listed `action`. A launch lists its actions in its first moments,
+    /// and until it has, ↩ on a launched fragment opens the note and a new title isn't passed on. Waits in ⌘,.
+    private func launchList(listing action: String) -> XCUIApplication {
+        let app = launch(arguments: ["--list"])
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["Actions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[action].waitForExistence(timeout: 90), "\(action) should be listed")
+        app.typeKey(.escape, modifierFlags: [])
+        return app
+    }
+
     private func waitForMarkdown(timeout: TimeInterval = 5) -> [String] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -198,7 +209,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(log.contains("'--effort' 'high' '--' 'say hello'"), log)
         XCTAssertTrue(log.hasSuffix("-C c1 do session.select session_id=session:new\n"), log)
 
-        app = launch(arguments: ["--list"])
+        app = launchList(listing: "Rex")
         XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(waitForFile("rex.log", containing: "session_id=session:alive"), "↩ should show the session")
@@ -209,7 +220,7 @@ final class CaptureFlowTests: XCTestCase {
             try String(contentsOf: folder.appending(path: "open.log"), encoding: .utf8), "-b com.superlogical.rex\n",
             "only ↩ brings Rex forward, not ⌘⇧↩")
 
-        app = launch(arguments: ["--list"])
+        app = launchList(listing: "Rex")
         XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))
         app.typeKey("t", modifierFlags: .command)
         XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
@@ -379,7 +390,7 @@ final class CaptureFlowTests: XCTestCase {
 
         let fragment = try XCTUnwrap(waitForMarkdown().first)
         XCTAssertTrue(waitForFile(fragment, containing: "session: T-1"), "the session should be saved in the fragment")
-        app = launch(arguments: ["--list"])
+        app = launchList(listing: "Ticket")
         XCTAssertTrue(app.staticTexts["file a ticket"].waitForExistence(timeout: 5))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(waitForFile("attached.txt", containing: "attach T-1"))
