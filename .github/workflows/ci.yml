@@ -72,10 +72,19 @@ jobs:
       - uses: ./.github/actions/compiled-actions
       # XCUITest synthesizes key presses; on a runner nobody is there to approve that.
       - run: sudo automationmodetool enable-automationmode-without-authentication
+      # Measuring, for now: a fresh Mac's first compile against its second, on two of the four Macs.
+      - name: Time a first and a second compile on this Mac
+        if: ${{ strategy.job-index == 0 || strategy.job-index == 2 }}
+        run: |
+          mkdir -p tmp/warm
+          printf 'import Foundation\n\n@main\nstruct Warm {\n    static func main() { print(Date()) }\n}\n' > tmp/warm/Warm.swift
+          time xcrun swiftc -O -parse-as-library -o tmp/warm/first tmp/warm/Warm.swift
+          time xcrun swiftc -O -parse-as-library -o tmp/warm/second tmp/warm/Warm.swift
       - run: bin/ci ui-test
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
-      - if: ${{ failure() }}
+      # Measuring, for now: every Mac's result bundle, for each step's time.
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: ui-test-results-${{ strategy.job-index }}
