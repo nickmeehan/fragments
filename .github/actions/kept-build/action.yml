@@ -3,6 +3,10 @@
 # folder costs time, never correctness. Two settings make "differ" mean the contents: bin/ci's mtimes step times
 # every file by what is in it, and the build system is told to pay no mind to which disk and inode a file is on.
 #
+# The newest folder from the same image comes first, then from any image of the same macOS: GitHub updates its images
+# every week, and a folder from the image before costs only what the new image changed, where none costs the whole
+# build.
+#
 # Only main keeps a folder (actions/cache/save with this action's key and path, after the build): a PR's run then
 # waits on nothing to keep one, and starts from main's. The cache knows an entry by its name and its exact paths, so
 # the save takes both from here.
@@ -38,12 +42,15 @@ runs:
         SOURCES: ${{ inputs.sources }}
       run: |
         echo "image=kept-build-$NAME-$ImageOS-$ImageVersion-" >> "$GITHUB_OUTPUT"
+        echo "os=kept-build-$NAME-$ImageOS-" >> "$GITHUB_OUTPUT"
         echo "key=kept-build-$NAME-$ImageOS-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
     - id: kept
       uses: actions/cache/restore@v4
       with:
         path: ${{ inputs.path }}
         key: ${{ steps.name.outputs.key }}
-        restore-keys: ${{ steps.name.outputs.image }}
+        restore-keys: |
+          ${{ steps.name.outputs.image }}
+          ${{ steps.name.outputs.os }}
     - shell: bash
       run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
