@@ -67,13 +67,18 @@ tour() {
 }
 
 # Each picture's counters as llvm-cov's JSON, Swift's names made readable: what had run by the time it was taken.
+# llvm-cov spreads one export over every core, and an export is too small to gain from it: each gets one thread, and
+# as many run at once as there are cores.
 export_coverage() {
-  local binary=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments raw
-  for raw in "$1"/[0-9]*.profraw; do
-    [ -e "$raw" ] || continue  # a tour that stopped before its first picture left none
-    xcrun llvm-profdata merge "$raw" -o "$1/tour.profdata"
-    xcrun llvm-cov export -instr-profile "$1/tour.profdata" "$binary" | xcrun swift-demangle > "${raw%.profraw}.json"
-  done
+  local raws=("$1"/[0-9]*.profraw)
+  [ -e "${raws[0]}" ] || return 0  # a tour that stopped before its first picture left none
+  printf '%s\0' "${raws[@]}" |
+    BINARY=$root/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments \
+      xargs -0 -n 1 -P "$(sysctl -n hw.ncpu)" bash -c 'set -eo pipefail
+        xcrun llvm-profdata merge "$1" -o "${1%.profraw}.profdata"
+        xcrun llvm-cov export -num-threads=1 -instr-profile "${1%.profraw}.profdata" "$BINARY" | xcrun swift-demangle \
+          > "${1%.profraw}.json"
+        rm "${1%.profraw}.profdata"' export
 }
 
 # Says where the run has got to.
