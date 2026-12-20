@@ -326,8 +326,9 @@ private func bytes(_ parts: String...) -> Data {
 }
 
 /// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs each link, and a stand-in cache
-/// (`FRAGMENTS_CLAUDE_CACHE`). Serial, because both are named in the process environment.
-@Suite(.serialized) struct CoworkLaunchTests {
+/// (`FRAGMENTS_CLAUDE_CACHE`), both named in the environment Cowork is handed. Never the process's: a `setenv` while
+/// another test starts a process can make that start fail.
+@Suite struct CoworkLaunchTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "cowork-test-\(UUID())")
     private var opened: [String] {
         ((try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "").split(separator: "\n").map(
@@ -338,9 +339,10 @@ private func bytes(_ parts: String...) -> Data {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let standIn = folder.appending(path: "open")
         try "printf '%s\\n' \"$*\" >> '\(folder.path)/log'".write(to: standIn, atomically: true, encoding: .utf8)
-        setenv("FRAGMENTS_OPEN", standIn.path, 1)
-        setenv("FRAGMENTS_CLAUDE_CACHE", try claudeCache(cache).path, 1)
-        return Cowork()
+        var cowork = Cowork()
+        cowork.environment["FRAGMENTS_OPEN"] = standIn.path
+        cowork.environment["FRAGMENTS_CLAUDE_CACHE"] = try claudeCache(cache).path
+        return cowork
     }
 
     @Test func startOpensADraftAndKeepsTheSessionAsOne() throws {
@@ -372,9 +374,9 @@ private func bytes(_ parts: String...) -> Data {
     }
 }
 
-/// Rex against a stand-in `rex` (`FRAGMENTS_REX`) that logs what it was asked and answers like Rex Beta 1925. Serial,
-/// because the stand-in is named in the process environment.
-@Suite(.serialized) struct RexTests {
+/// Rex against a stand-in `rex` (`FRAGMENTS_REX`) that logs what it was asked and answers like Rex Beta 1925, named in
+/// the environment Rex is handed, never the process's (see `CoworkLaunchTests`).
+@Suite struct RexTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "rex-test-\(UUID())")
     private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
 
@@ -396,8 +398,8 @@ private func bytes(_ parts: String...) -> Data {
         *) if [ -e select-fails ]; then echo 'Turn on Remote Control'; exit 1; fi ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
-        setenv("FRAGMENTS_REX", fake.path, 1)
-        let rex = Rex()
+        var rex = Rex()
+        rex.environment["FRAGMENTS_REX"] = fake.path
         Settings.fill(rex, from: settings)
         return rex
     }

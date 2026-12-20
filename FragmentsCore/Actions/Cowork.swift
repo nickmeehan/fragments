@@ -13,9 +13,14 @@ struct Cowork: LaunchAction {
     static let appBundleID = "com.anthropic.claudefordesktop"
     static let startBringsAppForward = true
 
+    /// The environment the action runs in, Fragments' own. In it, `FRAGMENTS_OPEN` names a shell script to run in place
+    /// of `open` and `FRAGMENTS_CLAUDE_CACHE` another folder for Claude's cache, so tests never reach Claude. Tests
+    /// hand theirs in here: a `setenv` while another test starts a process can make that start fail.
+    var environment = ProcessInfo.processInfo.environment
+
     /// A task gets its id only when you send it, so the session starts as a draft and the first ↩ finds the id.
     func start(_ fragment: Fragment) throws -> Session {
-        try Cowork.open(Cowork.draft(for: fragment))
+        try open(Cowork.draft(for: fragment))
         return Session(id: Cowork.draftID)
     }
 
@@ -23,12 +28,12 @@ struct Cowork: LaunchAction {
     /// cached) opens as a draft again, as Rex opens a new session when its own is gone.
     func attach(_ fragment: Fragment, to session: Session) throws -> Session {
         let found =
-            session.id == Cowork.draftID ? Cowork.taskID(startingWith: fragment.text, in: Cowork.cache) : session.id
+            session.id == Cowork.draftID ? Cowork.taskID(startingWith: fragment.text, in: cache) : session.id
         guard let id = found else {
-            try Cowork.open(Cowork.draft(for: fragment))
+            try open(Cowork.draft(for: fragment))
             return session
         }
-        try Cowork.open(Cowork.task(id))
+        try open(Cowork.task(id))
         return Session(id: id)
     }
 }
@@ -55,9 +60,9 @@ extension Cowork {
         URL(string: "claude://claude.ai/cowork/" + id)!  // cannot fail: an id is letters, digits and `_`
     }
 
-    /// Claude's IndexedDB, where it caches your tasks. `FRAGMENTS_CLAUDE_CACHE` names another folder, for tests.
-    static var cache: URL {
-        ProcessInfo.processInfo.environment["FRAGMENTS_CLAUDE_CACHE"].map { URL(filePath: $0) }
+    /// Claude's IndexedDB, where it caches your tasks, or the folder `FRAGMENTS_CLAUDE_CACHE` names (`environment`).
+    var cache: URL {
+        environment["FRAGMENTS_CLAUDE_CACHE"].map { URL(filePath: $0) }
             ?? URL(filePath: NSHomeDirectory()).appending(path: "Library/Application Support/Claude/IndexedDB")
     }
 
@@ -121,11 +126,10 @@ extension Cowork {
         (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
     }
 
-    /// Hands a link to the Claude app. `FRAGMENTS_OPEN` names a shell script to run in place of `open`, so tests never
-    /// reach Claude.
-    static func open(_ url: URL) throws {
+    /// Hands a link to the Claude app, through `open` or the script `FRAGMENTS_OPEN` names (`environment`).
+    func open(_ url: URL) throws {
         let process = Process()
-        if let standIn = ProcessInfo.processInfo.environment["FRAGMENTS_OPEN"] {
+        if let standIn = environment["FRAGMENTS_OPEN"] {
             process.executableURL = URL(filePath: "/bin/sh")
             process.arguments = [standIn, "-g", url.absoluteString]
         } else {
