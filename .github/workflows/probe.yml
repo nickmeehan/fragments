@@ -1,5 +1,5 @@
-# Temporary: what a build on a fresh Mac gains from an earlier Mac's compiled SDK modules, against the same build
-# beside it without them. Removed once the numbers are in.
+# Temporary: what a build on a fresh Mac gains from Xcode's compilation cache filled on another, and where a Mac's
+# time around its UI tests goes. Removed once the numbers are in.
 name: probe
 on:
   pull_request:
@@ -8,6 +8,8 @@ env:
   XCB: >-
     xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug
     -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 build-for-testing
+    COMPILATION_CACHE_ENABLE_CACHING=YES
+    COMPILATION_CACHE_CAS_PATH=/Users/runner/work/fragments/fragments/build/compiled
 jobs:
   wait:
     # Until the ci run beside this one has had its Macs: the account gets five at once.
@@ -16,8 +18,7 @@ jobs:
       - run: sleep 220
 
   fill:
-    # A clean build, and what it left behind that was made from the SDK alone: the modules the build compiled, and
-    # the ones the compiler made to read Package.swift.
+    # A clean build with the cache on: what each compile made, kept under a name made from all that went into it.
     needs: wait
     runs-on: macos-latest
     steps:
@@ -25,22 +26,15 @@ jobs:
       - run: bin/setup
       - run: |
           mkdir -p tmp
-          SECONDS=0; $XCB > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }; echo "clean build: $SECONDS s"
-          getconf DARWIN_USER_CACHE_DIR
-          du -sh build/DerivedData/ModuleCache.noindex "$(getconf DARWIN_USER_CACHE_DIR)clang/ModuleCache"
-          echo "the build's module folders:"; ls build/DerivedData/ModuleCache.noindex
+          SECONDS=0; $XCB > tmp/1.log 2>&1 || { tail -60 tmp/1.log; exit 1; }; echo "filling the cache: $SECONDS s"
+          du -sh build/compiled build/DerivedData
       - uses: actions/cache/save@v4
         with:
-          path: |
-            build/DerivedData/ModuleCache.noindex
-            /private/var/folders/*/*/C/clang/ModuleCache
-          key: probe-modules-${{ github.run_id }}-${{ github.run_attempt }}
-      - run: |
-          SECONDS=0; bin/renders build > tmp/2.log 2>&1 || { tail -60 tmp/2.log; exit 1; }; echo "counted build after it: $SECONDS s"
-          echo "the module folders now:"; ls build/DerivedData/ModuleCache.noindex
+          path: build/compiled
+          key: probe-compiled-${{ github.run_id }}-${{ github.run_attempt }}
 
-  with:
-    # A fresh Mac given those folders, every line of its build with the time the runner printed it.
+  same:
+    # A fresh Mac given that cache and the same sources: every compile is in it.
     needs: fill
     runs-on: macos-latest
     strategy:
@@ -50,17 +44,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with:
-          path: |
-            build/DerivedData/ModuleCache.noindex
-            /private/var/folders/*/*/C/clang/ModuleCache
-          key: probe-modules-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/compiled
+          key: probe-compiled-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bin/setup
       - run: |
-          getconf DARWIN_USER_CACHE_DIR
-          SECONDS=0; $XCB -showBuildTimingSummary; echo "with the SDK's modules: $SECONDS s"
+          SECONDS=0; $XCB -showBuildTimingSummary; echo "same sources, from the cache: $SECONDS s"
 
-  without:
-    # A fresh Mac beside it, given nothing.
+  changed:
+    # A fresh Mac given that cache and one of the app's files changed, as a PR would: the app's own compiles are
+    # new, the package's and the SDK's are in the cache.
     needs: fill
     runs-on: macos-latest
     strategy:
@@ -68,6 +60,30 @@ jobs:
         mac: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/compiled
+          key: probe-compiled-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bin/setup
       - run: |
-          SECONDS=0; $XCB -showBuildTimingSummary; echo "without: $SECONDS s"
+          echo "private let probed = true" >> Fragments/PanelViews.swift
+          SECONDS=0; $XCB -showBuildTimingSummary; echo "one app file changed, from the cache: $SECONDS s"
+
+  around-tests:
+    # What a Mac spends around its UI tests: three of them as a UI Mac runs them, every line with its time.
+    needs: wait
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/ci xcodegen ui-build
+      - run: sudo automationmodetool enable-automationmode-without-authentication
+      - run: |
+          SECONDS=0
+          xcodebuild test-without-building -xctestrun build/DerivedData/Build/Products/*.xctestrun \
+            -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 \
+            -resultBundlePath build/DerivedData/Logs/Test/ui-tests.xcresult \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testCommandKSendsWithAKickoff \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testLaunchActionStartsThenAttachesFromTheList \
+            -only-testing:FragmentsUITests/CaptureFlowTests/testListShowsFragmentsWithJumps
+          echo "three tests: $SECONDS s"
+      - run: du -sh build/DerivedData/Logs/Test/*.xcresult && plutil -p build/DerivedData/Build/Products/*.xctestrun | head -70

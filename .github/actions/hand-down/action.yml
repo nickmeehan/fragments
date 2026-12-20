@@ -1,0 +1,26 @@
+# What one job makes, for the jobs that need that job: `needs: <the job>`, then .github/actions/pick-up with the same
+# name and path.
+name: Hand down
+description: Keep a folder or an app bundle for the jobs that need this one.
+inputs:
+  name:
+    description: What a job that picks it up asks for.
+    required: true
+  path:
+    description: The folder or bundle, from the checkout's root.
+    required: true
+runs:
+  using: composite
+  steps:
+    # A tar, because an artifact alone forgets which files can run and what an app bundle's links point at.
+    - shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        FROM: ${{ inputs.path }}
+      run: mkdir -p tmp && tar -cf "tmp/$NAME.tar" -C "$(dirname "$FROM")" "$(basename "$FROM")"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: tmp/${{ inputs.name }}.tar
+        retention-days: 1
+        compression-level: 1 # mostly binaries: packing them harder costs more time than sending them

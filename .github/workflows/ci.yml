@@ -1,12 +1,14 @@
 # The definition of done, run where the local toolchain can't: on every PR and on main.
 #
 # Laid out so a run takes as long as its slowest piece, and the next check costs no time to add:
-#   - Every check is a job of its own and starts with the run, beside the others.
-#   - A job that needs the app builds it. A Mac that fetches an app built on another needs as long to start it cold
-#     as to build it, and the Mac that built it runs it at once.
+#   - Every check is a job of its own and starts as soon as what it needs is there.
+#   - What several jobs need is made once and handed down (.github/actions/hand-down and pick-up): the app with its
+#     UI tests (build). What only one job needs, that job makes: a hand-over costs a job's start.
 #   - What is the same from one run to the next is kept under a name made from what it was made from: the actions the
 #     app compiled, the base's pictures, how long each UI test took.
-# GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five.
+# GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five. The jobs that
+# only gather what others made run on Macs too: GitHub starts a Mac in two seconds and an ubuntu runner in five to
+# twenty, and the run waits on them.
 name: ci
 on:
   pull_request:
@@ -16,7 +18,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 env:
-  UI_MACS: 3 # the Macs the UI tests are split over: with checks and renders beside them, the five
+  UI_MACS: 4 # the Macs the UI tests are split over: with the renders job beside them, the five
 jobs:
   checks:
     # Everything that needs no app: format, lint, FragmentsCore's tests, the tests of renders/ and ci/.
@@ -25,10 +27,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: bin/ci format lint core renders-tests ci-tests
 
-  plan:
-    # Which Mac runs which UI tests, by how long each took last time (ci/shards.rb). Decided once and before any of
-    # them starts, so no test falls between two Macs. A Mac because the UI tests wait for this and GitHub starts a
-    # Mac in two seconds, an ubuntu runner in ten.
+  build:
+    # The app and its UI tests, built once for every Mac that runs some of them, and the tests split between those
+    # Macs by how long each took last time (ci/shards.rb).
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     outputs:
       macs: ${{ steps.split.outputs.macs }}
@@ -43,26 +44,35 @@ jobs:
       - name: Split the UI tests over the Macs
         id: split
         run: echo "macs=$(ruby ci/shards.rb split "$UI_MACS" tmp/ui-times.txt)" >> "$GITHUB_OUTPUT"
+      - run: bin/ci xcodegen ui-build
+      - uses: ./.github/actions/hand-down
+        with:
+          name: app
+          path: build/DerivedData/Build/Products
 
   ui-tests:
     # The app itself, driven: XCUITests press real keys. A Mac has one keyboard and one app in front, so it runs one
-    # test at a time, and each Mac builds the app and takes a share. The last Mac runs every test the others weren't
-    # given, so a test is never left out.
+    # test at a time, and each Mac takes a share. The last Mac runs every test the others weren't given, so a test
+    # is never left out.
     name: ui tests ${{ matrix.mac.name }}
-    needs: plan
+    needs: build
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        mac: ${{ fromJSON(needs.plan.outputs.macs) }}
+        mac: ${{ fromJSON(needs.build.outputs.macs) }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/pick-up
+        with:
+          name: app
+          path: build/DerivedData/Build/Products
       - uses: ./.github/actions/compiled-actions
       # XCUITest synthesizes key presses; on a runner nobody is there to approve that.
       - run: sudo automationmodetool enable-automationmode-without-authentication
-      - run: bin/ci xcodegen ui-build ui-test
+      - run: bin/ci ui-test
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
       - if: ${{ failure() }}
@@ -82,7 +92,7 @@ jobs:
     # bundles into one artifact: gh run download <run id> -n ui-test-results.
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     steps:
       - name: Every Mac's tests passed
         run: test "${{ needs.ui-tests.result }}" = success
@@ -112,6 +122,8 @@ jobs:
     # holds each picture against the base's: no change, changed, net new or removed. The pictures, the answers and
     # the variant map are an artifact, so an agent without a Mac sees the real screens too:
     # gh run download <run id> -n renders.
+    #
+    # It builds its own app, to count every region of code that runs: no other job needs that build.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     permissions:
       contents: read
@@ -196,7 +208,7 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' && needs.renders.outputs.artifact != ''
       && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
+    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
     permissions:
       contents: write
       pull-requests: write
