@@ -59,7 +59,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("hello from the ui test")
         snapshot(app, "capture")
-        editor.typeKey(.return, modifierFlags: .command)
+        XCUIElement.perform(withKeyModifiers: .command) { editor.typeKey(.return, modifierFlags: .command) }
 
         let files = waitForMarkdown()
         XCTAssertEqual(files.count, 1, "expected one fragment in \(folder.path)")
@@ -195,7 +195,9 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Rex"].appears(within: 90), "Rex should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(editor.appears(within: 3))
-        editor.typeKey(.return, modifierFlags: [.command, .shift])
+        XCUIElement.perform(withKeyModifiers: [.command, .shift]) {
+            editor.typeKey(.return, modifierFlags: [.command, .shift])
+        }
 
         let file = try XCTUnwrap(waitForMarkdown().first)
         XCTAssertTrue(waitForFile(file, containing: "folder: \(folder.path)"), "the session should be kept")

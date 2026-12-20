@@ -82,7 +82,11 @@ jobs:
       - run: bin/ci ui-test
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
-      # Measuring, for now: every Mac's result bundle, for each step's time.
+      # Measuring, for now: when the first compile started and ended, and every Mac's result bundle, for each step's time.
+      - if: ${{ !cancelled() }}
+        run: |
+          stat -f '%Sm %N' -t '%H:%M:%S' "$RUNNER_TEMP/First.swift" "$RUNNER_TEMP/first"
+          cat "$RUNNER_TEMP/first.log"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
