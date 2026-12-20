@@ -1,12 +1,9 @@
 # What a job this one needs made (.github/actions/hand-down), put where that job had it.
 name: Pick up
-description: Fetch a folder or an app bundle a job this one needs handed down.
+description: Fetch the folders and files a job this one needs handed down.
 inputs:
   name:
     description: The name it was handed down under.
-    required: true
-  path:
-    description: The path it was handed down from, which is where it lands.
     required: true
 runs:
   using: composite
@@ -18,5 +15,4 @@ runs:
     - shell: bash
       env:
         NAME: ${{ inputs.name }}
-        INTO: ${{ inputs.path }}
-      run: mkdir -p "$(dirname "$INTO")" && tar -xf "tmp/$NAME.tar" -C "$(dirname "$INTO")" && rm "tmp/$NAME.tar"
+      run: tar -xf "tmp/$NAME.tar" && rm "tmp/$NAME.tar"
