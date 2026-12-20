@@ -328,5 +328,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.html_url }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        # The commit the pictures are of: by now the PR may have moved on to another.
         run: |
-          gh pr-artifact publish "$PR" --name renders --body-file report.md
+          gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$COMMIT"
