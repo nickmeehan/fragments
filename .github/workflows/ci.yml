@@ -9,9 +9,10 @@
 #     app compiled, the base's pictures, how long each UI test took. Main keeps its build folders too, so a PR's builds
 #     rebuild only what it changed (.github/actions/kept-build).
 # GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five, and each job's
-# time limit is well past its slowest run: a job that hangs gives its Mac back in minutes, not GitHub's six hours. The
-# jobs that only gather what others made run on Macs too: GitHub starts a Mac in two seconds and an ubuntu runner in
-# five to twenty, and the run waits on them.
+# time limit is well past its slowest run: a job that hangs gives its Mac back in minutes, not GitHub's six hours.
+# `ui`, which only gathers what the UI Macs made, runs on a Mac too: GitHub starts a Mac in two seconds and an ubuntu
+# runner in five to twenty, and the run waits on it. `report` starts with the run instead, on ubuntu, and watches for
+# the one thing it sends: a job that waits for a whole job to end waits for its last steps and its own start too.
 name: ci
 on:
   pull_request:

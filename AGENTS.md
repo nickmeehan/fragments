@@ -93,9 +93,10 @@ Check each layer your change can break, cheapest first, and say in the PR what y
 - What comes out the same from one run to the next is kept under a name made from everything it was made from
   (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
 - GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`);
-  `lint` and `core` end before `build` does, so they take none. A job that only gathers what others made (`ui`,
-  `report`) runs on a Mac too, the one the job before it gave back: GitHub starts a Mac in two seconds and an ubuntu
-  runner in five to twenty.
+  `lint` and `core` end before `build` does, so they take none. A job that only gathers what others made (`ui`)
+  runs on a Mac too, the one the job before it gave back: GitHub starts a Mac in two seconds and an ubuntu runner in
+  five to twenty. One that waits on a single thing another job keeps starts with the run, on ubuntu, and watches for
+  it, as `report` does for renders' pictures.
 
 ## Judgment (what tooling can't check)
 
