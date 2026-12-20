@@ -33,7 +33,7 @@ jobs:
           path: FragmentsCore/.build
           sources: ${{ hashFiles('FragmentsCore/**') }}
       - run: bin/ci format lint mtimes core renders-tests ci-tests
-      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: FragmentsCore/.build
@@ -68,7 +68,7 @@ jobs:
           name: app
           path: build/DerivedData/Build/Products
       # After the hand-down, and on main only: the UI Macs wait for this job to end.
-      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -181,7 +181,7 @@ jobs:
         run: bin/ci xcodegen mtimes && bin/renders build
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
-      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+      - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
