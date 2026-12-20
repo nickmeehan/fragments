@@ -66,9 +66,9 @@ Check each layer your change can break, cheapest first, and say in the PR what y
 - The UI layers run in CI on every PR, never locally: on a Mac they take over its keyboard and screen. Push, open the
   PR, then `gh pr checks --watch`.
   - `bin/ci ui-test`, the `ui tests` jobs: the real app with real key presses (capture, list, hotkey, ⌘K, ⌘,, launch →
-    attach, Rex against a stand-in). Four Macs run a share each and the `ui` job says whether all passed. Any change
-    to `Fragments/`, a view or an action. When it fails: `gh run view <run id> --log-failed`, and
-    `gh run download <run id> -n ui-test-results` for the result bundles.
+    attach, Rex against a stand-in). Four Macs run a share each, and the `ui` job says whether all passed and every
+    test ran, each on one Mac. Any change to `Fragments/`, a view or an action. When it fails:
+    `gh run view <run id> --log-failed`, and `gh run download <run id> -n ui-test-results` for the result bundles.
   - `bin/renders`, the `renders` job: its PR comment names every screen under its answer, and the
     `report` job puts their pictures on the PR as its `renders` artifact. Run
     `gh run download <run id> -n renders -D tmp/renders` and open every changed, new and removed PNG. A change someone
@@ -82,13 +82,16 @@ Check each layer your change can break, cheapest first, and say in the PR what y
 
 `.github/workflows/ci.yml` is laid out so a run takes as long as its slowest piece. A new check keeps it that way:
 
-- It is a job of its own, beside the others. If it needs the app it `needs` the job that builds it and picks the app
-  up (`.github/actions/pick-up`); it never builds its own.
+- It is a job of its own, beside the others. If it needs the app the UI tests drive, it `needs` `build` and picks the
+  app up (`.github/actions/pick-up`). A build no other job needs, its own job makes, as `renders` does: a hand-over
+  costs a job's start.
 - What it does is a step of `bin/ci` or a stage of a script, so it runs the same on a Mac. The workflow only says
   which job runs which.
 - What comes out the same from one run to the next is kept under a name made from everything it was made from
   (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
 - GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
+  A job that only gathers what others made (`ui`, `report`) runs on a Mac too, the one the job before it gave back:
+  GitHub starts a Mac in two seconds and an ubuntu runner in five to twenty.
 
 ## Judgment (what tooling can't check)
 
