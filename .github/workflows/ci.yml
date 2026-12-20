@@ -64,14 +64,6 @@ jobs:
       matrix:
         mac: ${{ fromJSON(needs.build.outputs.macs) }}
     steps:
-      # A fresh Mac's first Swift compile takes nine seconds and its second half of one, and the tests add actions the
-      # app compiles while they wait. So the Mac starts its first one now, and it is done before the app arrives.
-      - name: Start this Mac's first compile
-        if: ${{ strategy.job-index != 0 }} # measuring, for now: the first Mac goes without
-        run: |
-          cd "$RUNNER_TEMP"
-          printf 'import Foundation\n\n@main\nstruct First {\n    static func main() { print(Date()) }\n}\n' > First.swift
-          nohup xcrun swiftc -O -parse-as-library -o first First.swift > first.log 2>&1 &
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pick-up
         with:
@@ -80,14 +72,10 @@ jobs:
       - uses: ./.github/actions/compiled-actions
       # XCUITest synthesizes key presses; on a runner nobody is there to approve that.
       - run: sudo automationmodetool enable-automationmode-without-authentication
-      # Measuring, for now: the last two Macs collect no diagnostics, to see what xcodebuild does after the last test.
       - run: bin/ci ui-test
         env:
-          CI_UI_TESTS: ${{ matrix.mac.tests }} ${{ strategy.job-index >= 2 && '-collect-test-diagnostics never' || '' }}
-      # Measuring, for now: how big the result bundle is, and every Mac's, for each step's time.
-      - if: ${{ !cancelled() }}
-        run: du -sh build/DerivedData/Logs/Test/ui-tests.xcresult
-      - if: ${{ !cancelled() }}
+          CI_UI_TESTS: ${{ matrix.mac.tests }}
+      - if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
           name: ui-test-results-${{ strategy.job-index }}
