@@ -272,7 +272,7 @@ jobs:
         with:
           path: tmp/renders/base
           key: ${{ steps.base.outputs.key }}
-      # The report job waits for this step by its name.
+      # The report job waits for this artifact, by its name.
       - name: Keep the pictures, the answers and the variant map
         id: upload
         if: ${{ !cancelled() }}
@@ -310,8 +310,7 @@ jobs:
     #
     # It doesn't wait for the renders job to end. It starts with the run, on ubuntu, where it takes none of the Macs,
     # and picks the pictures up the moment renders keeps them: a job that `needs` renders would start only once renders
-    # had posted its comment, ended, and a Mac had started for this one. Each look is a call to the API, of the
-    # thousand an hour this repository's token gets, so it looks every two seconds.
+    # had posted its comment, ended, and a Mac had started for this one.
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 35 # past renders' own limit, which ends the wait
@@ -324,28 +323,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh extension install github/gh-pr-artifact --pin v0.5.1
-      # The renders job of this run as it stands (a re-run's, if renders ran again), and its pictures once its step that
-      # keeps them has. A renders job that ended without keeping any leaves nothing to report.
+      # The pictures the renders job of this run keeps (a re-run's, if renders ran again), the moment it keeps them. A
+      # look at the run's renders artifacts each second costs nothing while they haven't changed: GitHub doesn't count
+      # an answer of 304, not modified. The renders job itself, every ten: one that ended without keeping its pictures
+      # leaves nothing to report.
       - name: Wait for the renders job to keep its pictures
         id: renders
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP: Keep the pictures, the answers and the variant map
         run: |
+          run="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          api() { curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          renders() {
+            local jobs
+            jobs=$(api -f "$run/jobs?per_page=100") &&
+              jq -c '[.jobs[] | select(.name == "renders")] | max_by(.run_attempt) // {}' <<< "$jobs"
+          }
+          unchanged=() job='{}' looks=0
           while :; do
-            job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "renders")] | max_by(.run_attempt) // {}')
-            kept=$(jq -r --arg keep "$KEEP" '[.steps[]? | select(.name == $keep) | .conclusion] | first // ""' <<< "$job")
-            [ "$kept" = success ] && break
-            if [ "$(jq -r '.status // ""' <<< "$job")" = completed ]; then
+            if [ $((looks % 10)) = 0 ]; then job=$(renders) || job='{}'; fi
+            code=$(api -o "$RUNNER_TEMP/artifacts.json" -D "$RUNNER_TEMP/headers.txt" -w '%{http_code}' \
+              "${unchanged[@]}" "$run/artifacts?name=renders") || code=000
+            if [ "$code" = 200 ]; then
+              unchanged=(-H "If-None-Match: $(tr -d '\r' < "$RUNNER_TEMP/headers.txt" | sed -n 's/^etag: *//Ip')")
+              job=$(renders) || job='{}'
+              id=$(jq -r --arg since "$(jq -r '.started_at // "9"' <<< "$job")" \
+                '[.artifacts[] | select(.created_at >= $since)] | max_by(.id) | .id // empty' "$RUNNER_TEMP/artifacts.json")
+              if [ -n "$id" ]; then
+                echo "artifact=$id" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            if [ "$code" != 000 ] && [ "$(jq -r '.status // ""' <<< "$job")" = completed ]; then
               echo "The renders job ended without keeping its pictures: nothing to report."
               exit 0
             fi
-            sleep 2
+            looks=$((looks + 1))
+            sleep 1
           done
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=renders" \
-            --jq '[.artifacts[]] | max_by(.id) | .id // empty')
-          echo "artifact=$id" >> "$GITHUB_OUTPUT"
       - name: Fetch the report and its pictures
         if: ${{ steps.renders.outputs.artifact != '' }}
         env:
