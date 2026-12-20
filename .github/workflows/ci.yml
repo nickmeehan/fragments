@@ -226,6 +226,38 @@ jobs:
         with:
           name: renders
           path: renders
+      # gh pr-artifact uploads what it attaches one picture after another, a second each. So each picture goes up the
+      # way it would send it (a grant to upload to this PR, then the picture), eight at once, and the report names
+      # each by where it went up, with nothing left to attach.
+      - name: Upload the pictures, eight at once
+        working-directory: renders/report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository_id }}
+        run: |
+          upload() {
+            local name token url
+            name=$(jq -rn --arg name "$1" '$name | @uri')
+            token=$(gh api -X POST "repositories/$REPOSITORY/pulls/$PR/artifacts/attachment-uploads" \
+              -f name="$1" -F size="$(wc -c < "$1" | tr -d ' ')" -f content_type=image/png --jq .upload_token)
+            url=$(curl -fsS --retry 2 -X POST "https://uploads.github.com/user-attachments/assets?name=$name&content_type=image%2Fpng&repository_id=$REPOSITORY&upload_token=$token" \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" --data-binary "@$1" | jq -er .url)
+            echo "$1 $url"
+          }
+          export -f upload
+          shopt -s nullglob
+          pictures=(*.png)
+          touch ../uploaded.txt
+          if [ ${#pictures[@]} -gt 0 ]; then
+            printf '%s\0' "${pictures[@]}" | xargs -0 -n 1 -P 8 bash -c 'set -eo pipefail; upload "$1"' upload \
+              > ../uploaded.txt
+          fi
+          ruby -e 'report = File.read("report.md")
+            File.foreach(ARGV[0]) { |line| picture, url = line.split; report = report.gsub("](#{picture})", "](#{url})") }
+            File.write("report.md", report)' ../uploaded.txt
+          echo "$(wc -l < ../uploaded.txt | tr -d ' ') pictures up"
       - name: Publish the report on the PR as a pull request artifact
         working-directory: renders/report
         env:
@@ -233,6 +265,4 @@ jobs:
           PR: ${{ github.event.pull_request.html_url }}
         run: |
           gh extension install github/gh-pr-artifact --pin v0.5.1
-          pictures=()
-          for picture in *.png; do pictures+=(--attach "$picture"); done
-          gh pr-artifact publish "$PR" --name renders --body-file report.md "${pictures[@]}"
+          gh pr-artifact publish "$PR" --name renders --body-file report.md
