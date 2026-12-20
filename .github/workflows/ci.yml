@@ -8,9 +8,10 @@
 #   - What is the same from one run to the next is kept under a name made from what it was made from: the actions the
 #     app compiled, the base's pictures, how long each UI test took. Main keeps its build folders too, so a PR's builds
 #     rebuild only what it changed (.github/actions/kept-build).
-# GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five. The jobs that
-# only gather what others made run on Macs too: GitHub starts a Mac in two seconds and an ubuntu runner in five to
-# twenty, and the run waits on them.
+# GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five, and each job's
+# time limit is well past its slowest run: a job that hangs gives its Mac back in minutes, not GitHub's six hours. The
+# jobs that only gather what others made run on Macs too: GitHub starts a Mac in two seconds and an ubuntu runner in
+# five to twenty, and the run waits on them.
 name: ci
 on:
   pull_request:
@@ -28,6 +29,7 @@ jobs:
     # What needs nothing built: format and lint, and the tests of renders/ and ci/. Done in seconds, so a file
     # lint rejects or a broken script is known before anything has compiled.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci format lint renders-tests ci-tests
@@ -35,6 +37,7 @@ jobs:
   core:
     # FragmentsCore's tests. Like lint, done well before the UI Macs need its Mac.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - id: kept
@@ -54,6 +57,7 @@ jobs:
     # The app and its UI tests, built once for every Mac that runs some of them, and the tests split between those
     # Macs by how long each took last time (ci/shards.rb).
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}
     steps:
@@ -95,6 +99,7 @@ jobs:
     name: ui tests ${{ matrix.mac.name }}
     needs: build
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
@@ -145,6 +150,7 @@ jobs:
     needs: ui-tests
     if: ${{ !cancelled() }}
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
         run: test "${{ needs.ui-tests.result }}" = success
@@ -178,6 +184,7 @@ jobs:
     #
     # It builds its own app, to count every region of code that runs: no other job needs that build.
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
@@ -277,6 +284,7 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' && needs.renders.outputs.artifact != ''
       && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
