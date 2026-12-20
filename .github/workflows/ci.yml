@@ -18,7 +18,9 @@ on:
     branches: [main]
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A push to a PR makes the checks still running on it moot. A run on main keeps what the PRs after it start from
+  # (build folders, base pictures), so it always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   UI_MACS: 4 # the Macs the UI tests are split over: with the renders job beside them, the five
 jobs:
