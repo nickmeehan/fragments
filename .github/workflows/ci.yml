@@ -205,8 +205,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    outputs:
-      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       # actool's first run on a fresh Mac takes four seconds, and the build asks for it before anything else.
       - name: Start actool
@@ -268,6 +266,7 @@ jobs:
         with:
           path: tmp/renders/base
           key: ${{ steps.base.outputs.key }}
+      # The report job waits for this step by its name.
       - name: Keep the pictures, the answers and the variant map
         id: upload
         if: ${{ !cancelled() }}
@@ -302,33 +301,64 @@ jobs:
     # commit. A job of its own because attaching pictures needs to write to the repository, and this one runs none of
     # the PR's code: it only sends what the renders job made. A PR from a fork gets no token that can write, so there
     # the comment's lists and the workflow artifact are the report.
-    needs: renders
-    if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' && needs.renders.outputs.artifact != ''
-      && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
-    timeout-minutes: 10
+    #
+    # It doesn't wait for the renders job to end. It starts with the run, on ubuntu, where it takes none of the Macs,
+    # and picks the pictures up the moment renders keeps them: a job that `needs` renders would start only once renders
+    # had posted its comment, ended, and a Mac had started for this one. Each look is a call to the API, of the
+    # thousand an hour this repository's token gets, so it looks every two seconds.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35 # past renders' own limit, which ends the wait
     permissions:
+      actions: read
       contents: write
       pull-requests: write
     steps:
+      - name: Install gh pr-artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh extension install github/gh-pr-artifact --pin v0.5.1
+      # The renders job of this run as it stands (a re-run's, if renders ran again), and its pictures once its step that
+      # keeps them has. A renders job that ended without keeping any leaves nothing to report.
+      - name: Wait for the renders job to keep its pictures
+        id: renders
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: Keep the pictures, the answers and the variant map
+        run: |
+          while :; do
+            job=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "renders")] | max_by(.run_attempt) // {}')
+            kept=$(jq -r --arg keep "$KEEP" '[.steps[]? | select(.name == $keep) | .conclusion] | first // ""' <<< "$job")
+            [ "$kept" = success ] && break
+            if [ "$(jq -r '.status // ""' <<< "$job")" = completed ]; then
+              echo "The renders job ended without keeping its pictures: nothing to report."
+              exit 0
+            fi
+            sleep 2
+          done
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=renders" \
+            --jq '[.artifacts[]] | max_by(.id) | .id // empty')
+          echo "artifact=$id" >> "$GITHUB_OUTPUT"
       - name: Fetch the report and its pictures
-        uses: actions/download-artifact@v4
-        with:
-          name: renders
-          path: renders
+        if: ${{ steps.renders.outputs.artifact != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.renders.outputs.artifact }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/renders.zip"
+          unzip -q "$RUNNER_TEMP/renders.zip" -d renders
       # gh pr-artifact uploads what it attaches one picture after another, a second each. So each picture goes up the
       # way it would send it (a grant to upload to this PR, then the picture), sixteen at once, and the report names
       # each by where it went up, with nothing left to attach.
       - name: Upload the pictures, sixteen at once
+        if: ${{ steps.renders.outputs.artifact != '' }}
         working-directory: renders/report
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository_id }}
         run: |
-          gh extension install github/gh-pr-artifact --pin v0.5.1 > ../install.log 2>&1 &
-          installing=$!
           upload() {
             local grant token url
             grant=$(jq -cn --arg name "$1" --argjson size "$(wc -c < "$1" | tr -d ' ')" \
@@ -353,8 +383,8 @@ jobs:
             File.foreach(ARGV[0]) { |line| picture, url = line.split; report = report.gsub("](#{picture})", "](#{url})") }
             File.write("report.md", report)' ../uploaded.txt
           echo "$(wc -l < ../uploaded.txt | tr -d ' ') pictures up"
-          wait "$installing" || { cat ../install.log; exit 1; }
       - name: Publish the report on the PR as a pull request artifact
+        if: ${{ steps.renders.outputs.artifact != '' }}
         working-directory: renders/report
         env:
           GH_TOKEN: ${{ github.token }}
