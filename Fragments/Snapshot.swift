@@ -389,14 +389,28 @@ private final class Tour {
     // MARK: Pictures
 
     /// A picture of the panel, or of another of the app's windows, once the window server has composited the new
-    /// content. Now and then the window server hands back a picture with nothing in it for a window that is on
+    /// content and it has stopped moving: the same picture twice, a tenth of a second apart, no sooner than 150 ms
+    /// after the step and no later than 700 ms. A screen that changes on its own clock names its wait, and gets it
+    /// whole. Now and then the window server hands back a picture with nothing in it for a window that is on
     /// screen. No screen is clear all over, so the tour looks again, for two seconds at most.
-    private func picture(
-        _ name: String, of window: Int? = nil, after wait: Duration = .milliseconds(700)
-    ) async throws {
-        try await Task.sleep(for: wait)
+    private func picture(_ name: String, of window: Int? = nil, after wait: Duration? = nil) async throws {
         let id = CGWindowID(window ?? panel.windowNumber)
-        var image = try capture(id)
+        var image: CGImage
+        if let wait {
+            try await Task.sleep(for: wait)
+            image = try capture(id)
+        } else {
+            let latest = ContinuousClock.now + .milliseconds(700)
+            try await Task.sleep(for: .milliseconds(150))
+            image = try capture(id)
+            while ContinuousClock.now < latest {
+                try await Task.sleep(for: .milliseconds(100))
+                let next = try capture(id)
+                let still = !next.isClear && next.pixels == image.pixels
+                image = next
+                if still { break }
+            }
+        }
         for _ in 0..<20 where image.isClear {
             try await Task.sleep(for: .milliseconds(100))
             image = try capture(id)
@@ -462,6 +476,11 @@ extension NSView {
 }
 
 extension CGImage {
+    /// What is drawn in it, to tell two pictures of one window apart.
+    fileprivate var pixels: Data? {
+        dataProvider?.data.map { $0 as Data }
+    }
+
     /// Whether nothing is drawn in it: every pixel is clear.
     fileprivate var isClear: Bool {
         guard let data = dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
