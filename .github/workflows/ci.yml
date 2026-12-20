@@ -290,16 +290,26 @@ jobs:
       - name: Show the variant map on the run's page
         if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
         run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
+      # People see the pictures in the PR's renders artifact, which the report job publishes: its page once it has a
+      # number, the PR's Artifacts tab on a PR's first run. A PR from a fork gets none. Agents download the files.
       - name: Name every screen under its answer in a PR comment
         if: ${{ !cancelled() && github.event_name == 'pull_request' && hashFiles('tmp/renders/summary.md') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ steps.upload.outputs.artifact-url }}
+          PR: ${{ github.event.pull_request.number }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           {
             cat tmp/renders/summary.md
             echo
-            echo "Every picture is in this PR's \`renders\` artifact. The files: [renders]($ARTIFACT) · \`gh run download $GITHUB_RUN_ID -n renders\`"
+            if [ "$SAME_REPO" = true ]; then
+              number=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts/renders" --jq .artifact.number 2> /dev/null) ||
+                number=
+              echo "**Pictures:** [this PR's \`renders\` artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR/artifacts${number:+/$number})"
+              echo
+            fi
+            echo "**For agents:** \`gh run download $GITHUB_RUN_ID -n renders -D tmp/renders\` ([the same files as a zip]($ARTIFACT))"
           } > tmp/comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file tmp/comment.md --edit-last --create-if-none
 
