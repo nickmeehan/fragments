@@ -1,5 +1,5 @@
-# Temporary: what a build on a fresh Mac gains from the build folder an earlier run left, with every file timed by its
-# contents (ci/mtimes.rb). Removed once the numbers are in.
+# Temporary: where a kept build's remaining time goes on a fresh Mac (every line of xcodebuild's and swift's output
+# with its time), and what starting the tools early, while the job sets up, takes off. Removed once the numbers are in.
 name: probe
 on:
   pull_request:
@@ -16,89 +16,48 @@ jobs:
     steps:
       - run: sleep 200
 
-  fill:
-    # A clean build, kept under a name made from this run.
+  kept:
     needs: wait
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        what: [ui, core]
-    steps:
-      - uses: actions/checkout@v4
-      - run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-      - if: ${{ matrix.what == 'ui' }}
-        run: bin/setup
-      - run: ruby ci/mtimes.rb
-      - name: Build clean
-        run: |
-          mkdir -p tmp
-          SECONDS=0
-          if [ "${{ matrix.what }}" = ui ]; then
-            $XCB > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
-            echo "clean ui build: $SECONDS s, $(grep -c '^SwiftCompile' tmp/build.log) Swift compiles"
-            sed -n '/Build Timing Summary/,$p' tmp/build.log | head -40
-            rm -rf build/DerivedData/Logs
-            du -sh build/DerivedData build/DerivedData/* build/DerivedData/Build/Intermediates.noindex/* 2>/dev/null
-          else
-            swift build --build-tests --package-path FragmentsCore > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
-            echo "clean core build: $SECONDS s, $(grep -c 'Compiling' tmp/build.log) compiling lines"
-            SECONDS=0
-            swift test --skip-build --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
-            echo "core tests, one at a time: $SECONDS s"; grep -E 'Executed|passed after' tmp/test.log | tail -3
-            SECONDS=0
-            swift test --skip-build --parallel --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
-            echo "core tests, in parallel: $SECONDS s"
-            du -sh FragmentsCore/.build FragmentsCore/.build/* 2>/dev/null
-          fi
-      - uses: actions/cache/save@v4
-        with:
-          path: ${{ matrix.what == 'ui' && 'build/DerivedData' || 'FragmentsCore/.build' }}
-          key: probe-${{ matrix.what }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-  again:
-    # A fresh Mac given that build and the same sources, or one file changed as a PR would.
-    needs: fill
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { what: ui, change: none }
-          - { what: ui, change: app }
-          - { what: ui, change: core }
-          - { what: core, change: none }
-          - { what: core, change: core }
+        what: [ui, core]
+        early: [cold, warm]
     steps:
+      # What a job could start before anything else: a compile that imports what the app does, and xcodebuild.
+      - name: Start the tools
+        if: ${{ matrix.early == 'warm' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          printf 'import AppKit\nimport SwiftUI\nimport XCTest\n\n@main\nstruct First {\n    static func main() { print(NSApplication.self, Text.self, XCTestCase.self) }\n}\n' > First.swift
+          (SECONDS=0; xcrun swiftc -parse-as-library -o first First.swift; echo "compile: $SECONDS s" > first.log; touch first.done) > /dev/null 2>&1 &
+          (SECONDS=0; xcodebuild -version; echo "xcodebuild -version: $SECONDS s" > xcodebuild.log; touch xcodebuild.done) > /dev/null 2>&1 &
       - uses: actions/checkout@v4
-      - run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - uses: actions/cache/restore@v4
         with:
           path: ${{ matrix.what == 'ui' && 'build/DerivedData' || 'FragmentsCore/.build' }}
-          key: probe-${{ matrix.what }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: probe-${{ matrix.what }}-none
+          restore-keys: probe-${{ matrix.what }}-
           fail-on-cache-miss: true
+      - run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
       - if: ${{ matrix.what == 'ui' }}
         run: bin/setup
       - run: ruby ci/mtimes.rb
-      - name: Change one file
+      - name: What the early start took, and whether it is done
+        if: ${{ matrix.early == 'warm' }}
         run: |
-          case "${{ matrix.change }}" in
-            app) printf '\nprivate let probed = true\n' >> Fragments/PanelViews.swift ;;
-            core) printf '\nprivate let probed = true\n' >> FragmentsCore/Sources/FragmentsCore/AppModel.swift ;;
-          esac
-      - name: Build again
-        run: |
-          mkdir -p tmp
+          cd "$RUNNER_TEMP"
           SECONDS=0
+          until [ -e first.done ] && [ -e xcodebuild.done ]; do sleep 0.2; done
+          echo "waited $SECONDS s for them"; cat first.log xcodebuild.log
+      - name: Build, every line timed
+        run: |
           if [ "${{ matrix.what }}" = ui ]; then
-            $XCB > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
-            echo "ui build, ${{ matrix.change }} changed: $SECONDS s, $(grep -c '^SwiftCompile' tmp/build.log) Swift compiles"
-            grep -E '^(SwiftCompile|Ld|CodeSign|SwiftDriver|ScanDependencies|CompileC|SwiftExplicit)' tmp/build.log | cut -c1-160 | head -40
-            sed -n '/Build Timing Summary/,$p' tmp/build.log | head -40
+            SECONDS=0; $XCB 2>&1 | grep -v '^    \|^$'; echo "first build: $SECONDS s"
+            SECONDS=0; $XCB 2>&1 | grep -v '^    \|^$' | tail -30; echo "second build, at once: $SECONDS s"
           else
-            swift build --build-tests --package-path FragmentsCore > tmp/build.log 2>&1 || { tail -80 tmp/build.log; exit 1; }
-            echo "core build, ${{ matrix.change }} changed: $SECONDS s"
-            grep -E 'Compiling|Linking|Build complete' tmp/build.log | head -40
-            SECONDS=0
-            swift test --package-path FragmentsCore > tmp/test.log 2>&1 || { tail -80 tmp/test.log; exit 1; }
-            echo "swift test as bin/ci runs it, after that: $SECONDS s"
+            SECONDS=0; swift build --build-tests --package-path FragmentsCore -v 2>&1 | cut -c1-200; echo "first build: $SECONDS s"
+            SECONDS=0; swift test --parallel --package-path FragmentsCore 2>&1 | tail -5; echo "swift test --parallel after it: $SECONDS s"
+            SECONDS=0; swift build --build-tests --package-path FragmentsCore 2>&1 | tail -3; echo "second build, at once: $SECONDS s"
           fi
