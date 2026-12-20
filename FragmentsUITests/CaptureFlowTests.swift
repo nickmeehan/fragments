@@ -413,7 +413,6 @@ final class CaptureFlowTests: XCTestCase {
         XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
         app.typeKey(" ", modifierFlags: [.control, .option])
         XCTAssertTrue(app.textViews["draft"].appears(within: 5))
-        XCTAssertTrue(app.textViews["nothing"].appears(within: 1), "probe: a failing test, to see what CI keeps of it")
     }
 }
 
