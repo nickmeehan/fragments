@@ -36,7 +36,7 @@ jobs:
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: FragmentsCore/.build
+          path: ${{ steps.kept.outputs.path }}
           key: ${{ steps.kept.outputs.key }}
 
   build:
@@ -60,8 +60,11 @@ jobs:
         uses: ./.github/actions/kept-build
         with:
           name: ui
-          path: build/DerivedData
+          path: |
+            build/DerivedData
+            !build/DerivedData/Logs
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
+      - uses: ./.github/actions/xcodegen
       - run: bin/ci xcodegen mtimes ui-build
       - uses: ./.github/actions/hand-down
         with:
@@ -71,9 +74,7 @@ jobs:
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: |
-            build/DerivedData
-            !build/DerivedData/Logs
+          path: ${{ steps.kept.outputs.path }}
           key: ${{ steps.kept.outputs.key }}
 
   ui-tests:
@@ -174,8 +175,11 @@ jobs:
         uses: ./.github/actions/kept-build
         with:
           name: counted
-          path: build/DerivedData
+          path: |
+            build/DerivedData
+            !build/DerivedData/Logs
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'project.yml', 'bin/renders') }}
+      - uses: ./.github/actions/xcodegen
       # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
       - name: Build the app to count every region of code that runs
         run: bin/ci xcodegen mtimes && bin/renders build
@@ -184,9 +188,7 @@ jobs:
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
-          path: |
-            build/DerivedData
-            !build/DerivedData/Logs
+          path: ${{ steps.kept.outputs.path }}
           key: ${{ steps.kept.outputs.key }}
       # The tour waited for every action to compile, so the folder is whole. One that stopped early may not have.
       - name: Keep what the app compiled for the runs that follow

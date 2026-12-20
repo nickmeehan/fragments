@@ -3,8 +3,9 @@
 # folder costs time, never correctness. Two settings make "differ" mean the contents: bin/ci's mtimes step times
 # every file by what is in it, and the build system is told to pay no mind to which disk and inode a file is on.
 #
-# Only main keeps a folder (actions/cache/save with this action's key, after the build): a PR's run then waits on
-# nothing to keep one, and starts from main's.
+# Only main keeps a folder (actions/cache/save with this action's key and path, after the build): a PR's run then
+# waits on nothing to keep one, and starts from main's. The cache knows an entry by its name and its exact paths, so
+# the save takes both from here.
 name: Kept build
 description: Put back the build folder main's last run left.
 inputs:
@@ -12,7 +13,7 @@ inputs:
     description: Which build the folder is from, as part of the name it is kept under.
     required: true
   path:
-    description: The build folder.
+    description: The build folder, as actions/cache takes it (a line each, ! to leave something out).
     required: true
   sources:
     description: What the build is made from, hashed (hashFiles), as the rest of the name.
@@ -21,6 +22,9 @@ outputs:
   key:
     description: The name to keep the folder under.
     value: ${{ steps.name.outputs.key }}
+  path:
+    description: The paths to keep it from, as given.
+    value: ${{ inputs.path }}
   kept:
     description: "'true' when a folder kept under exactly that name was put back: nothing to rebuild, nor to keep."
     value: ${{ steps.kept.outputs.cache-hit }}
