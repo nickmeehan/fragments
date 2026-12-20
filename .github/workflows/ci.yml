@@ -87,19 +87,6 @@ jobs:
       # Xcode keeps what it read of FragmentsCore's manifest under a name made from the whole environment, and GitHub
       # changes its variables every step: in the few that stay put, the kept one is found.
       - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
-      # PROBE, to come out: what resolving FragmentsCore's package costs a build that has nothing to compile.
-      - name: Probe package resolution
-        run: |
-          # shellcheck disable=SC2016 # the script runs in the bash it starts
-          env -i HOME="$HOME" USER="$USER" PATH="$PATH" bash -c '
-            t() { local s; s=$(ruby -e "print Time.now.to_f"); "$@" > /dev/null 2>&1; ruby -e "printf %(%.2f s  ), Time.now.to_f - ARGV[0].to_f" "$s"; echo "${*:1:2}"; }
-            d=(-project Fragments.xcodeproj -scheme Fragments -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64)
-            t xcodebuild -version
-            t xcodebuild -version
-            t xcodebuild -resolvePackageDependencies "${d[@]}"
-            t xcodebuild -showBuildSettings "${d[@]}"
-            xcodebuild "${d[@]}" -quiet build-for-testing COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO -showBuildTimingSummary 2>&1 | tail -25
-            t xcodebuild "${d[@]}" -quiet build-for-testing COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO'
       # The UI Macs run without a checkout, so what they need of the repository goes down with the app: bin/ci and
       # ci/ to run the tests, and what .github/actions/compiled-actions names the app's compiled actions by.
       - uses: ./.github/actions/hand-down
