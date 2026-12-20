@@ -304,8 +304,9 @@ jobs:
             cat tmp/renders/summary.md
             echo
             if [ "$SAME_REPO" = true ]; then
-              number=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts/renders" --jq .artifact.number 2> /dev/null) ||
-                number=
+              # By its name, from the PR's list: GitHub answers a lookup by name with not found.
+              number=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/artifacts?per_page=100" \
+                --jq '.[] | select(.name == "renders") | .number' 2> /dev/null) || number=
               echo "**Pictures:** [this PR's \`renders\` artifact]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR/artifacts${number:+/$number})"
               echo
             fi
