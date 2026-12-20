@@ -106,9 +106,18 @@ jobs:
       - uses: ./.github/actions/compiled-actions
       # XCUITest synthesizes key presses; on a runner nobody is there to approve that.
       - run: sudo automationmodetool enable-automationmode-without-authentication
-      - run: bin/ci ui-test
+      - name: Probe the UI tests, line by line
         env:
           CI_UI_TESTS: ${{ matrix.mac.tests }}
+        run: |
+          run=(build/DerivedData/Build/Products/*.xctestrun)
+          read -r -a tests <<< "$CI_UI_TESTS"
+          mkdir -p tmp
+          date '+%H:%M:%S start'
+          xcodebuild test-without-building -xctestrun "${run[0]}" -derivedDataPath build/DerivedData \
+            -destination platform=macOS,arch=arm64 -resultBundlePath build/DerivedData/Logs/Test/ui-tests.xcresult \
+            -collect-test-diagnostics never "${tests[@]}" 2>&1 | tee tmp/ui.log
+          ruby ci/shards.rb times tmp/ui.log | tee tmp/ui-times.txt
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
@@ -185,6 +194,24 @@ jobs:
         run: bin/ci xcodegen mtimes && bin/renders build
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
+      - name: Probe the export
+        run: |
+          cd tmp/renders/coverage
+          bin=$GITHUB_WORKSPACE/build/DerivedData/Build/Products/Debug/Fragments.app/Contents/MacOS/Fragments
+          ls [0-9]*.profraw | wc -l
+          raw=$(ls [0-9]*.profraw | tail -1)
+          time xcrun llvm-profdata merge "$raw" -o p.profdata
+          time xcrun llvm-cov export -instr-profile p.profdata "$bin" > all.json
+          time xcrun swift-demangle < all.json > all-d.json
+          find "$GITHUB_WORKSPACE/Fragments" -name '*.swift' | sort > sources.txt
+          wc -l < sources.txt
+          time xcrun llvm-cov export -instr-profile p.profdata "$bin" $(cat sources.txt) > some.json
+          time xcrun swift-demangle < some.json > some-d.json
+          ls -la all.json all-d.json some.json some-d.json
+          ruby -rjson -e 'a = JSON.parse(File.read("all-d.json"))["data"][0]; b = JSON.parse(File.read("some-d.json"))["data"][0]
+            puts "functions same: #{a["functions"] == b["functions"]} (#{a["functions"].size}, #{b["functions"].size})"
+            puts "files: #{a["files"].size} vs #{b["files"].size}; bytes of files #{a["files"].to_json.size} vs #{b["files"].to_json.size}; functions #{a["functions"].to_json.size}"'
+          rm -f p.profdata all.json all-d.json some.json some-d.json sources.txt
       - if: ${{ (github.event_name == 'push' || github.event.pull_request.number == 40) && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
