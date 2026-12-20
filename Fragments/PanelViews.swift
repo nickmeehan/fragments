@@ -135,6 +135,8 @@ private struct Row: View {
     let selected: Bool
     /// Set while ⌘T edits this row's title.
     let title: Binding<String>?
+    /// How it shows that its launch is working; nil says it in words. Only `WorkingOptions` sets one, for now.
+    var working: WorkingIndicator.Style? = nil
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -172,10 +174,14 @@ private struct Row: View {
                             .accessibilityLabel("Needs you")
                             .accessibilityIdentifier("needs-you")
                     }
-                    Text(words)
-                        .font(.caption)
-                        .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
-                        .lineLimit(1)
+                    if report.state == .working, let working { WorkingIndicator(style: working) }
+                    // Beside a sign that it's working, the words are only what the action said, if it said anything.
+                    if let said = report.state == .working && working != nil ? report.because : Optional(words) {
+                        Text(said)
+                            .font(.caption)
+                            .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: 260, alignment: .trailing)
             } else {
@@ -186,6 +192,80 @@ private struct Row: View {
         }
         .padding(8)
         .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// For choosing how a row shows that its launch is working: a row that needs you, as it looks now, then each way to
+/// show work, one row each. The tour draws it moving. It goes once one is chosen.
+struct WorkingOptions: View {
+    private static let ways: [(name: String, style: WorkingIndicator.Style?)] = [
+        ("The word, as now", nil),
+        ("A still blue dot", .dot),
+        ("A pulsing blue dot", .pulse),
+        ("The system spinner", .spinner),
+        ("Three dots, lit in turn", .dots),
+        ("Apple's ellipsis symbol, lit in turn", .symbol),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Row(
+                fragment: Fragment(id: "needs-you", createdAt: .now, text: "Needs you, as now"), icon: "terminal",
+                report: Report(.needsYou, because: "approve Bash: git push"), jump: AppModel.jumpChords[0].symbols,
+                selected: false, title: nil)
+            ForEach(Array(Self.ways.enumerated()), id: \.offset) { index, way in
+                Row(
+                    fragment: Fragment(id: "way-\(index)", createdAt: .now, text: way.name), icon: "terminal",
+                    report: Report(.working), jump: AppModel.jumpChords[index + 1].symbols, selected: false,
+                    title: nil, working: way.style)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .panelChrome()
+    }
+}
+
+/// A sign that a row's launch is working, each way `WorkingOptions` offers.
+private struct WorkingIndicator: View {
+    enum Style { case dot, pulse, spinner, dots, symbol }
+    let style: Style
+
+    var body: some View {
+        switch style {
+        case .dot: dot
+        case .pulse:
+            dot.phaseAnimator([1.0, 0.25]) { circle, opacity in
+                circle.opacity(opacity)
+            } animation: { _ in
+                .easeInOut(duration: 0.8)
+            }
+        case .spinner: ProgressView().controlSize(.mini)
+        case .dots:
+            TimelineView(.animation) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { index in
+                        Circle().fill(.secondary).frame(width: 4, height: 4).opacity(Self.lit(index, at: time))
+                    }
+                }
+            }
+        case .symbol:
+            Image(systemName: "ellipsis")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .symbolEffect(.variableColor.iterative)
+        }
+    }
+
+    private var dot: some View {
+        Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+    }
+
+    /// How bright the `index`th of the three dots is at `time`: a wave that runs left to right every 1.2 seconds.
+    private static func lit(_ index: Int, at time: TimeInterval) -> Double {
+        let phase = (time / 1.2 - Double(index) / 4).truncatingRemainder(dividingBy: 1)
+        return 0.25 + 0.75 * max(0, sin(2 * .pi * phase))
     }
 }
 
