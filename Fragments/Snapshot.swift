@@ -10,9 +10,6 @@ enum Snapshot {
     static let sampleText =
         "Remind me to send the Q4 invoice to Arbor on Monday. Also look into why the staging deploy got slow."
 
-    /// The tour holds the app still: a picture must come out the same every run, not catch a working dot mid-pulse.
-    static let holdsStill = CommandLine.arguments.contains("--snapshot")
-
     static func run(into directory: URL, panel: PanelController) {
         // A tour that hangs (a menu that never closes) fails here, not when CI's clock runs out.
         DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
@@ -70,6 +67,10 @@ private final class Tour {
         // The tour empties and refills the fragments folder on its way, so it wants one made for it.
         guard ProcessInfo.processInfo.environment["FRAGMENTS_DIR"] != nil else {
             throw Problem("no folder to rearrange: point FRAGMENTS_DIR at a copy of fixtures/, as bin/renders does")
+        }
+        // A picture must come out the same every run, and a working dot pulses unless the Mac reduces motion.
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            throw Problem("a working dot would pulse in the pictures: turn on Reduce Motion, as CI's Macs have it")
         }
         // The Actions views need the actions compiled; a first build takes a few seconds.
         try await actionsSettled()

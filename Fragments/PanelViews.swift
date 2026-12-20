@@ -216,9 +216,9 @@ private struct Dot: View {
         }
     }
 
-    /// A working dot pulses, unless you asked your Mac to reduce motion, or the renders tour is drawing it: a picture
-    /// must come out the same every run, not catch a pulse halfway.
-    private var pulses: Bool { sign == .working && !reduceMotion && !Snapshot.holdsStill }
+    /// A working dot pulses, unless you asked your Mac to reduce motion. The renders tour draws with Reduce Motion on,
+    /// so no picture catches a pulse halfway.
+    private var pulses: Bool { sign == .working && !reduceMotion }
 }
 
 private struct Editor: View {
