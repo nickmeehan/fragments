@@ -24,11 +24,11 @@ render() {
   rm -rf "$fixtures" "$into"
   mkdir -p "$out"
   cp -R "$root/fixtures" "$fixtures"
-  # Choices in memory and no rex: rendering never touches a preference or starts a session. A caret that doesn't
-  # blink, and overlay scroll bars (a runner has no trackpad, so it draws legacy ones that vary by a pixel or two),
-  # keep every screen identical from one render to the next.
+  # Choices in memory and a stand-in rex: rendering never touches a preference or starts a session. A caret that
+  # doesn't blink, and overlay scroll bars (a runner has no trackpad, so it draws legacy ones that vary by a pixel or
+  # two), keep every screen identical from one render to the next.
   open -n -W --env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 \
-    --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
+    --env FRAGMENTS_REX="$fixtures/rex" --env FRAGMENTS_RELEASES="$fixtures/releases.json" \
     "$tree/build/DerivedData/Build/Products/Debug/Fragments.app" \
     --args --snapshot "$into" -AppleShowScrollBars WhenScrolling \
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1

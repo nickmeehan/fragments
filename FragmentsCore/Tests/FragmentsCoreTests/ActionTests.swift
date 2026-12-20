@@ -476,7 +476,9 @@ private func bytes(_ parts: String...) -> Data {
     private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
 
     /// `alive` makes `session inspect` find the session; `select-fails` makes Rex refuse everything else (show, rename,
-    /// kill); `ls-fails` makes `session ls` fail. `session ls` prints the file `sessions`.
+    /// kill); `ls-fails` makes `session ls` fail. `session ls` prints the file `sessions`, `block ls -s S` the file
+    /// `blocks-S` (no file: no such session), `block call -s S -b B` the file `status-S-B`, and `events` the file
+    /// `events`.
     private func rex(settings: [String: String] = [:], _ flags: String...) throws -> Rex {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for flag in flags { FileManager.default.createFile(atPath: folder.appending(path: flag).path, contents: nil) }
@@ -488,6 +490,9 @@ private func bytes(_ parts: String...) -> Data {
         "new "*) echo '{"session_id": "session:new"}' ;;
         "session inspect") [ -e alive ] && echo '{"session_id": "session:alive"}' || { echo not found; exit 3; } ;;
         "session ls") [ -e ls-fails ] && { echo 'no server'; exit 1; } || cat sessions ;;
+        "block ls") cat "blocks-$4" 2>/dev/null || { echo 'no such session'; exit 1; } ;;
+        "block call") cat "status-$4-$6" 2>/dev/null || echo '{"records": []}' ;;
+        "events --all") cat events 2>/dev/null ;;
         "client list") echo '{"clients": [{"client_id": "client:app", "info": {"kind": "app"},
             "connection_state": "connected"}]}' ;;
         *) if [ -e select-fails ]; then echo 'Turn on Remote Control'; exit 1; fi ;;
@@ -684,6 +689,124 @@ private func bytes(_ parts: String...) -> Data {
         } catch {
             #expect("\(error)".hasSuffix("Turn on Remote Control\n"))
         }
+    }
+
+    /// Claude's program status as the row shows it: blocked and failed need you, with Claude's words or the kind's.
+    @Test func aProgramStatusBecomesAReport() {
+        #expect(Rex.report(["state": "working", "msg": "Reading files"]) == Report(.working, because: "Reading files"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "permission", "msg": "approve Bash: ls"])
+                == Report(.needsYou, because: "approve Bash: ls"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "question"]) == Report(.needsYou, because: "asking a question"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "auth", "msg": ""]) == Report(.needsYou, because: "needs a login"))
+        #expect(Rex.report(["state": "blocked"]) == Report(.needsYou))
+        #expect(
+            Rex.report(["state": "error", "msg": "API overloaded"])
+                == Report(.needsYou, because: "failed: API overloaded"))
+        #expect(Rex.report(["state": "error"]) == Report(.needsYou, because: "failed"))
+        #expect(Rex.report(["state": "done"]) == Report(.done))
+        #expect(Rex.report(["state": "idle"]) == Report(.idle))
+        #expect(Rex.report(["state": "asleep"]) == nil)
+    }
+
+    /// The root record speaks for the block: a sub-agent's or a background shell's is Claude's own business. Claude's
+    /// block is the session's first.
+    @Test func theRootRecordOfTheFirstBlockIsWhereClaudeStands() {
+        let records = #"{"records": [{"id": "a1b2", "state": "working"}, {"state": "blocked", "kind": "question"}]}"#
+        #expect(Rex.state(in: records) == Report(.needsYou, because: "asking a question"))
+        #expect(Rex.state(in: #"{"records": [{"id": "a1b2", "state": "working"}]}"#) == nil)
+        #expect(Rex.state(in: #"{"records": [{"id": "", "state": "done"}]}"#) == Report(.done))
+        #expect(Rex.firstBlock(in: #"{"blocks": [{"block_id": "block:2"}, {"block_id": "block:1"}]}"#) == "block:1")
+        #expect(Rex.firstBlock(in: "no server") == nil)
+    }
+
+    /// The event lines that matter: the root's status changing or going, a block closing, a session going.
+    @Test func eventLinesThatChangeWhereAProgramStands() {
+        func status(_ name: String, _ payload: String) -> String {
+            #"{"type":"session_event","payload":{"session_id":"session:a","event":{"type":"block_event","payload":"#
+                + #"{"block_id":"block:1","name":"\#(name)","payload":\#(payload)}}}}"#
+        }
+        let changed = status(
+            "program_status_changed",
+            #"{"id":"","record":{"state":"blocked","kind":"permission","msg":"approve Bash: ls"},"reason":"report"}"#)
+        #expect(
+            Rex.change(in: changed)
+                == Rex.Change(
+                    session: "session:a", block: "block:1", report: Report(.needsYou, because: "approve Bash: ls")))
+        #expect(Rex.change(in: status("program_status_changed", #"{"id":"a1b2","record":{"state":"working"}}"#)) == nil)
+        #expect(
+            Rex.change(in: status("program_status_removed", #"{"ids":["","a1b2"],"reason":"child_exited"}"#))
+                == Rex.Change(session: "session:a", block: "block:1", report: nil))
+        #expect(Rex.change(in: status("program_status_removed", #"{"ids":["a1b2"],"reason":"clear"}"#)) == nil)
+        #expect(Rex.change(in: status("pwd_changed", #"{"pwd":"/tmp"}"#)) == nil)
+        let closed =
+            #"{"type":"session_event","payload":{"session_id":"session:a","event":{"type":"block_closed","#
+            + #""payload":{"block_id":"block:1"}}}}"#
+        #expect(Rex.change(in: closed) == Rex.Change(session: "session:a", block: "block:1", report: nil))
+        #expect(
+            Rex.change(in: #"{"type":"session_destroyed","payload":{"session_id":"session:a"}}"#)
+                == Rex.Change(session: "session:a", block: nil, report: nil))
+        #expect(Rex.change(in: #"{"type":"client_joined","payload":{"client":{"client_id":"client:9"}}}"#) == nil)
+        #expect(Rex.change(in: "rex: lost the server") == nil)
+    }
+
+    /// Where each session stands first, as one report, then each change to Claude's block as Rex announces it, until
+    /// Rex's event stream ends. A session Rex doesn't know, or one saved before Rex's id was kept, has nothing to say.
+    @Test func watchReportsEachSessionThenFollowsRexsEvents() throws {
+        let rex = try rex()
+        func launched(_ number: Int, _ session: Session) -> Fragment {
+            var fragment = sample
+            fragment.id = "20261111-090000-000\(number)"
+            fragment.session = session
+            return fragment
+        }
+        let a = launched(1, Session(id: "session:a", resume: "conversation-a"))
+        let b = launched(2, Session(id: "session:b", resume: "conversation-b"))
+        let old = launched(3, Session(id: "conversation-old"))
+        let gone = launched(4, Session(id: "session:gone", resume: "conversation-gone"))
+        func write(_ text: String, to name: String) throws {
+            try text.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
+        }
+        try write(#"{"blocks": [{"block_id": "block:2"}, {"block_id": "block:1"}]}"#, to: "blocks-session:a")
+        try write(#"{"records": [{"state": "working", "msg": "Reading files"}]}"#, to: "status-session:a-block:1")
+        try write(#"{"blocks": [{"block_id": "block:7"}]}"#, to: "blocks-session:b")
+        func status(_ session: String, _ block: String, _ name: String, _ payload: String) -> String {
+            #"{"type":"session_event","payload":{"session_id":"\#(session)","event":{"type":"block_event","#
+                + #""payload":{"block_id":"\#(block)","name":"\#(name)","payload":\#(payload)}}}}"#
+        }
+        try write(
+            [
+                #"{"type":"client_joined","payload":{"client":{"client_id":"client:9"}}}"#,
+                status("session:a", "block:2", "program_status_changed", #"{"id":"","record":{"state":"working"}}"#),
+                status(
+                    "session:a", "block:1", "program_status_changed",
+                    #"{"id":"","record":{"state":"blocked","kind":"permission","msg":"approve Bash: ls"}}"#),
+                status("session:b", "block:7", "program_status_changed", #"{"id":"","record":{"state":"idle"}}"#),
+                status("session:gone", "block:1", "program_status_changed", #"{"id":"","record":{"state":"done"}}"#),
+                status("session:a", "block:1", "program_status_removed", #"{"ids":[""],"reason":"child_exited"}"#),
+                #"{"type":"session_destroyed","payload":{"session_id":"session:b"}}"#,
+                "rex: lost the server",
+            ].joined(separator: "\n") + "\n", to: "events")
+        let lines = try watched([a, b, old, gone], as: Rex.self).split(separator: "\n").map {
+            try ActionWire.decoder.decode(StatesResult.self, from: Data($0.utf8)).states
+        }
+        #expect(
+            lines == [
+                [a.id: Report(.working, because: "Reading files")],
+                [a.id: Report(.needsYou, because: "approve Bash: ls")],
+                [b.id: Report(.idle)],
+                [a.id: nil],
+                [b.id: nil],
+            ])
+        let calls = log.split(separator: "\n")
+        #expect(calls.contains("events --all --json"))
+        #expect(calls.contains("block call -s session:a -b block:1 program_status"))
+        #expect(calls.contains("block call -s session:b -b block:7 program_status"))
+        #expect(calls.contains("block ls -s session:gone --json"))
+        #expect(!calls.contains { $0.contains("conversation-old") })
+        #expect(throws: Rex.Problem.self) { try rex.watch([a]) { _ in } }
     }
 }
 

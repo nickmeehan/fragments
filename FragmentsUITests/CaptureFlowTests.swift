@@ -148,17 +148,29 @@ final class CaptureFlowTests: XCTestCase {
 
     /// A stand-in for `rex` that logs each call to `rex.log` and answers like Rex: a new session, a live one for
     /// `session inspect`, the file `sessions` for `session ls`, one connected app, and a select that works.
+    /// Logs what the actions ask to `rex.log`, and what `watch` asks to `rex-watch.log`, which runs alongside. Its
+    /// event stream says Claude in `session:alive` is waiting on a permission.
     private func addFakeRex() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fake = folder.appending(path: "rex")
+        let blocked =
+            #"{"type":"session_event","payload":{"session_id":"session:alive","event":{"type":"block_event","#
+            + #""payload":{"block_id":"block:1","name":"program_status_changed","payload":{"id":"","#
+            + #""record":{"state":"blocked","kind":"permission","msg":"approve Bash: ls"}}}}}}"#
         try """
-        printf '%s\\n' "$*" >> '\(folder.path)/rex.log'
+        case "$1" in
+        events|block) printf '%s\\n' "$*" >> '\(folder.path)/rex-watch.log' ;;
+        *) printf '%s\\n' "$*" >> '\(folder.path)/rex.log' ;;
+        esac
         case "$1 $2" in
         "new "*) echo '{"session_id": "session:new"}' ;;
         "session inspect") echo '{"session_id": "session:alive"}' ;;
         "session ls") cat '\(folder.path)/sessions' 2> /dev/null || echo '{"sessions": []}' ;;
         "client list") echo '{"clients": [{"client_id": "c1", "info": {"kind": "app"},
             "connection_state": "connected"}]}' ;;
+        "block ls") echo '{"blocks": [{"block_id": "block:1"}]}' ;;
+        "block call") echo '{"records": []}' ;;
+        "events --all") echo '\(blocked)'; sleep 30 ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
     }
@@ -171,8 +183,8 @@ final class CaptureFlowTests: XCTestCase {
     }
 
     /// Rex is the bundled launch action on ⌘⇧↩. Its settings start from the old Settings → Claude Code values, which
-    /// the launch arguments set; the session it starts is kept, ↩ in the list shows it again, t names it, and a name
-    /// changed in Rex comes back as the title.
+    /// the launch arguments set; the session it starts is kept, ↩ in the list shows it again, its row says what Claude
+    /// is waiting on, t names it, and a name changed in Rex comes back as the title.
     func testRexStartsASessionAndComesBackToIt() throws {
         try addFakeRex()
         try addFakeOpen()
@@ -211,6 +223,11 @@ final class CaptureFlowTests: XCTestCase {
 
         app = launch(arguments: ["--list"])
         XCTAssertTrue(app.staticTexts["say hello"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts["approve Bash: ls"].waitForExistence(timeout: 10), "the row should say what Claude waits on"
+        )
+        XCTAssertTrue(app.descendants(matching: .any)["needs-you"].exists, "and mark it as needing you")
+        XCTAssertTrue(waitForFile("rex-watch.log", containing: "events --all --json"), "Rex's events are watched")
         app.typeKey("t", modifierFlags: .command)
         XCTAssertTrue(app.textFields["title"].waitForExistence(timeout: 3))
         app.typeText("Greeting")

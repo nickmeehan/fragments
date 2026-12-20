@@ -25,16 +25,16 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 - `Fragments/` — the app shell: hotkeys (Carbon), the floating panel, SwiftUI views, Settings,
   process execution. Thin; it maps events into Core and performs Core's Commands.
 - `FragmentsUITests/` — XCUITests that press real keys in the built app (`bin/ci --ui`).
-- `fixtures/` — the fragments and actions `bin/renders` draws: a note, a titled Rex launch, a Cowork hand-off, a long
+- `fixtures/` — the fragments and actions `bin/renders` draws: a note, two titled Rex launches, a Cowork hand-off, a long
   one; an action with a setting of each kind, and one that doesn't compile; a dictation tool; `releases.json`, GitHub's list of releases
-  for the update view.
+  for the update view; `rex`, a stand-in that says Claude waits on you in one Rex launch and works in the other.
 - `project.yml` — XcodeGen spec; the .xcodeproj is generated and git-ignored. Never edit the project
   file by hand; add files to disk and regenerate (`bin/setup`).
 - Fragments on disk: `~/.fragments/<id>.md` with YAML-ish front matter; `~/.fragments/actions/*.swift` are the
   user's actions, compiled into `~/Library/Caches/Fragments/actions/`, and `~/.fragments/dictation/*.swift` their
   dictation tools, into `~/Library/Caches/Fragments/dictation/`. Preferences store only what you changed; `actions`
   and `dictation` hold your choices per action and per tool, as JSON. Override with `FRAGMENTS_DIR` (tests do),
-  `rex` with `FRAGMENTS_REX` (UI tests point it at a stand-in), `open` with `FRAGMENTS_OPEN` (Cowork's, and the
+  `rex` with `FRAGMENTS_REX` (UI tests and `bin/renders` point it at a stand-in), `open` with `FRAGMENTS_OPEN` (Cowork's, and the
   app's when it brings an action's app to the front; core and UI tests), and Claude's cache with
   `FRAGMENTS_CLAUDE_CACHE` (core tests). Only a Release build asks GitHub for a newer release;
   `FRAGMENTS_RELEASES` names a file of GitHub's releases JSON to read instead (renders).
