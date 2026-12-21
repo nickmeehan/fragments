@@ -11,7 +11,7 @@ public struct FragmentStore: Sendable {
     }
 
     public func url(for fragment: Fragment) -> URL {
-        url(forID: fragment.id)
+        directory.appending(path: "\(fragment.id).md")
     }
 
     public func all() throws -> [Fragment] {
@@ -24,10 +24,6 @@ public struct FragmentStore: Sendable {
             .sorted { $0.id > $1.id }
     }
 
-    func fragment(_ id: Fragment.ID) -> Fragment? {
-        (try? String(contentsOf: url(forID: id), encoding: .utf8)).flatMap(Fragment.init(markdown:))
-    }
-
     public func save(_ fragment: Fragment) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try fragment.markdown.write(to: url(for: fragment), atomically: true, encoding: .utf8)
@@ -35,9 +31,5 @@ public struct FragmentStore: Sendable {
 
     public func trash(_ fragment: Fragment) throws {
         try trashItem(url(for: fragment))
-    }
-
-    private func url(forID id: Fragment.ID) -> URL {
-        directory.appending(path: "\(id).md")
     }
 }

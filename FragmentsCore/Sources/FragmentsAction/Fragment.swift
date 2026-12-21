@@ -98,6 +98,7 @@ public struct Fragment: Equatable, Identifiable, Sendable {
     }
 }
 
+/// What an action sees of a fragment. The session is there once a launch action has started one, so `attach` has it.
 extension Fragment: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, created, text, title, action, session

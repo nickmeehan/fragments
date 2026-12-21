@@ -156,7 +156,9 @@ public final class AppModel {
     }
 
     public func started(_ id: Fragment.ID, session: Session) {
-        guard var fragment = store.fragment(id), fragment.session != session else { return }
+        guard var fragment = (try? store.all())?.first(where: { $0.id == id }), fragment.session != session else {
+            return
+        }
         fragment.session = session
         try? store.save(fragment)
         if mode == .list { reload() }
