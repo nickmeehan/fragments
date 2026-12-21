@@ -42,4 +42,18 @@ class SourcesTest < Minitest::Test
     path_line = login_shell[/pathLine =\s*#"(.*)"#/, 1].sub('\#(rexBinDir)', rex_bin)
     assert_includes read("bin/check-rex"), path_line
   end
+
+  def test_what_every_action_imports_builds_alone_on_foundation
+    assert_match(/\.target\(name: "FragmentsAction"\)/, read("FragmentsCore/Package.swift"),
+                 "FragmentsAction is a target with no dependencies")
+    sources = Dir[File.join(ROOT, "FragmentsCore/Sources/FragmentsAction/**/*.swift")]
+    imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
+    assert_equal ["Foundation"], imports.flatten.uniq,
+                 "the app ships FragmentsAction as source and compiles it with the user's swiftc, so it builds alone"
+  end
+
+  def test_nothing_reads_keys_in_a_way_that_needs_a_privacy_grant
+    assert_empty app_sources_matching(/\baddGlobalMonitorForEvents\b|\bCGEventTapCreate\w*|\bIOHIDManager\w*/),
+                 "hotkeys are Carbon's RegisterEventHotKey, which needs no Accessibility or Input Monitoring grant"
+  end
 end
