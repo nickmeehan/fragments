@@ -16,9 +16,9 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   ships it as source and compiles it with the user's `swiftc`, so it must build on its own. Changing it changes a
   public interface (`Manifest.protocol`).
 - `FragmentsCore/Actions/*.swift` — the bundled actions, one file each (Cowork, which hands the thought to a Claude
-  Cowork task and opens that task again; Rex, which starts Claude Code in a Rex session), exactly like a user's
-  `~/.fragments/actions/*.swift`. The app compiles both the same way (`ActionBuild`, `Fragments/ActionHost`). An
-  action's id is its file's name, lowercased: `Rex.swift` is `rex`.
+  Cowork task and opens that task again; Rex, which starts your coding agent, Claude Code unless you set another
+  command, in a Rex session), exactly like a user's `~/.fragments/actions/*.swift`. The app compiles both the same way
+  (`ActionBuild`, `Fragments/ActionHost`). An action's id is its file's name, lowercased: `Rex.swift` is `rex`.
 - `FragmentsCore/Dictation/*.swift` — the bundled dictation tools (Wispr Flow), like a user's
   `~/.fragments/dictation/*.swift`: started as a fragment opens, not on a chord. Kept apart from the actions; the
   folder says which a file is.

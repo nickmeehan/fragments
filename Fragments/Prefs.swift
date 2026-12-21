@@ -79,10 +79,9 @@ enum Prefs {
         }
     }
 
-    /// Settings → Claude Code, from before Rex was an action: each old key and the Rex setting it became.
-    private static let claudeCode = [
-        "projectFolder": "folder", "model": "model", "effort": "effort", "permissionMode": "permissionMode",
-    ]
+    /// Settings → Claude Code, from before Rex was an action: each old key and the Rex setting it became. Model, effort
+    /// and permission mode became none: they are Claude Code's own settings.
+    private static let claudeCode = ["projectFolder": "folder"]
 
     /// Moves what you set in Settings → Claude Code into Rex's settings, once: the old key goes after. With choices
     /// in memory (UI tests) it copies into memory and removes nothing, so a test can set them without touching yours.
