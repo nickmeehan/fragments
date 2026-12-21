@@ -1,10 +1,11 @@
 import Foundation
 import FragmentsAction
 
-/// Starts Claude Code on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows the
+/// Starts a coding agent on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows the
 /// session, or resumes the conversation in a new one when the session is gone (reboot, closed). The session's name
 /// and the fragment's title follow each other, trashing the fragment closes the session, and the fragment's row says
-/// what Claude is doing, or what it's waiting on you for.
+/// what the agent is doing, or what it's waiting on you for. The agent keeps its own settings (model, effort,
+/// permissions): this action only knows how to start it and resume it (`Agent`).
 @main
 struct Rex: LaunchAction, WatchesState {
     static let name = "Rex"
@@ -13,20 +14,18 @@ struct Rex: LaunchAction, WatchesState {
     static let appBundleID = "com.superlogical.rex"
 
     @Setting("Project folder", kind: .folder) var folder = "~"
-    @Setting("Model", placeholder: "default") var model: String?
-    @Setting("Effort", choices: ["low", "medium", "high", "xhigh", "max"]) var effort: String?
-    @Setting("Permission mode", placeholder: "default") var permissionMode: String?
+    @Setting("Agent", choices: Agent.allCases.map(\.rawValue)) var agent = Agent.claudeCode.rawValue
 
     /// The environment the action runs in, Fragments' own. `FRAGMENTS_REX` in it names a shell script to run in place
     /// of `rex`, so tests need neither Rex nor Claude. Tests hand theirs in here: a `setenv` while another test starts
     /// a process can make that start fail.
     var environment = ProcessInfo.processInfo.environment
 
-    /// The session is Rex's, found again by its id whatever it is called. The conversation is Claude's, chosen here, so
-    /// attach can `claude --resume` it whatever happened to Rex.
+    /// The session is Rex's, found again by its id whatever it is called. The conversation is the agent's, its id
+    /// chosen here, so attach can resume it whatever happened to Rex.
     func start(_ fragment: Fragment) throws -> Session {
         let conversation = UUID().uuidString.lowercased()
-        let id = try open(fragment, in: folder, running: claude(fragment, sessionID: conversation))
+        let id = try open(fragment, in: folder, running: chosen.start(fragment.text, conversation: conversation))
         _ = show(id)
         return Session(id: id, folder: folder, resume: conversation)
     }
@@ -37,7 +36,7 @@ struct Rex: LaunchAction, WatchesState {
         let found = try running(fragment, in: session)
         let id =
             try found
-            ?? open(fragment, in: session.folder ?? folder, running: ["claude", "--resume", session.conversation])
+            ?? open(fragment, in: session.folder ?? folder, running: chosen.resume(session.conversation))
         if let problem = show(id), found != nil {
             throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }
@@ -100,15 +99,8 @@ struct Rex: LaunchAction, WatchesState {
         throw Problem("Rex's event stream ended.\n" + events.last)
     }
 
-    /// Claude Code starting conversation `sessionID` with your settings as flags. The thought goes after `--`, so one
-    /// that starts with a dash is a prompt, not an option.
-    func claude(_ fragment: Fragment, sessionID: String) -> [String] {
-        var claude = ["claude", "--session-id", sessionID]
-        if let model { claude += ["--model", model] }
-        if let effort { claude += ["--effort", effort] }
-        if let permissionMode { claude += ["--permission-mode", permissionMode] }
-        return claude + ["--", fragment.text]
-    }
+    /// The agent chosen in Settings; Claude Code when the one stored is no longer offered.
+    private var chosen: Agent { Agent(rawValue: agent) ?? .claudeCode }
 
     /// Starts a session named after the fragment that runs `command` in `folder`; returns Rex's id for it. A title is
     /// set by a rename, because `rex new` would read one that starts with a dash as a flag.
@@ -144,6 +136,29 @@ struct Rex: LaunchAction, WatchesState {
         let client = clients.flatMap { Rex.appClientID(in: $0.output) }
         guard let selected = try? Rex.run(select(sessionID: id, client: client)) else { return "rex didn't run." }
         return selected.status == 0 ? nil : selected.output
+    }
+}
+
+extension Rex {
+    /// The agents the action can start, by the name Settings offers. Their two command lines are all the action knows
+    /// about them: anything else (model, effort, permissions) is the agent's own setting. Another agent is a case here.
+    enum Agent: String, CaseIterable {
+        case claudeCode = "Claude Code"
+
+        /// Starts the agent on the thought, in a conversation with id `conversation`. The thought goes after `--`, so
+        /// one that starts with a dash is a prompt, not an option.
+        func start(_ thought: String, conversation: String) -> [String] {
+            switch self {
+            case .claudeCode: ["claude", "--session-id", conversation, "--", thought]
+            }
+        }
+
+        /// Takes up the conversation again in a new session.
+        func resume(_ conversation: String) -> [String] {
+            switch self {
+            case .claudeCode: ["claude", "--resume", conversation]
+            }
+        }
     }
 }
 

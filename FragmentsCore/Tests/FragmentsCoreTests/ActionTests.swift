@@ -506,29 +506,35 @@ private func bytes(_ parts: String...) -> Data {
         return rex
     }
 
-    @Test func rexIsALaunchActionOnCommandShiftReturnWithClaudeCodesSettings() {
+    /// Two settings: where the session runs, and which agent runs in it. The agent's own options are its own.
+    @Test func rexIsALaunchActionOnCommandShiftReturnThatStartsTheAgentYouChoose() {
         let manifest = ActionProgram.manifest(of: Rex.self, type: .launch)
         #expect(manifest.name == "Rex")
         #expect(manifest.chord == "cmd+shift+return")
         #expect(manifest.icon == "terminal")
         #expect(manifest.appBundleID == "com.superlogical.rex")
         #expect(manifest.startBringsAppForward == false)
-        #expect(manifest.settings.map(\.key) == ["folder", "model", "effort", "permissionMode"])
+        #expect(manifest.settings.map(\.key) == ["folder", "agent"])
         #expect(manifest.settings[0].kind == .folder)
         #expect(manifest.settings[0].defaultValue == "~")
-        #expect(manifest.settings[2].choices == ["low", "medium", "high", "xhigh", "max"])
+        #expect(manifest.settings[1].kind == .choice)
+        #expect(manifest.settings[1].choices == ["Claude Code"])
+        #expect(manifest.settings[1].defaultValue == "Claude Code")
+        #expect(manifest.settings[1].optional == false)
     }
 
-    @Test func claudeGetsTheThoughtAfterItsFlags() throws {
-        var fragment = sample
-        fragment.text = "--fix it's\nbroken"
-        #expect(try rex().claude(fragment, sessionID: "sid") == ["claude", "--session-id", "sid", "--", fragment.text])
-        let tuned = try rex(settings: ["model": "opus", "effort": "high", "permissionMode": "plan"])
-        #expect(
-            tuned.claude(fragment, sessionID: "sid") == [
-                "claude", "--session-id", "sid", "--model", "opus", "--effort", "high", "--permission-mode", "plan",
-                "--", fragment.text,
-            ])
+    @Test func claudeCodeGetsTheThoughtAfterItsFlagsAndResumesByTheConversation() {
+        let thought = "--fix it's\nbroken"
+        let started = Rex.Agent.claudeCode.start(thought, conversation: "sid")
+        #expect(started == ["claude", "--session-id", "sid", "--", thought])
+        #expect(Rex.Agent.claudeCode.resume("sid") == ["claude", "--resume", "sid"])
+    }
+
+    /// An agent stored by a Fragments that offered it, and no longer offered: the session still starts.
+    @Test func anAgentNoLongerOfferedStartsClaudeCode() throws {
+        let session = try rex(settings: ["folder": folder.path, "agent": "Gone"]).start(sample)
+        let conversation = try #require(session.resume)
+        #expect(log.contains("'claude' '--session-id' '\(conversation)' '--' 'buy stamps'"))
     }
 
     @Test func theScriptRunsTheCommandInTheFolderThenKeepsAShell() {

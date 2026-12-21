@@ -5,8 +5,8 @@
 # new session, whose id comes back), end it the way trashing the fragment does, end it again. No test reaches these
 # two; this does.
 # Run it on Nick's Mac after changing FragmentsCore/Actions/Rex.swift or updating Rex. Needs Rex running with Remote Control
-# on, and Claude Code signed in. The session runs in this checkout, a folder Claude already trusts, at low effort, and
-# is told to use no tools.
+# on, and Claude Code signed in. The session runs in this checkout, a folder Claude already trusts, with Claude's own
+# settings, and is told to use no tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -36,7 +36,7 @@ run() {
   local verb=$1 key=fragment open="" close=""
   shift
   if [ "$verb" = titles ] || [ "$verb" = watch ]; then key=fragments open="[" close="]"; fi
-  printf '{"%s":%s%s%s,"settings":{"folder":"%s","effort":"low"}}' "$key" "$open" "$(fragment "$@")" "$close" "$root" |
+  printf '{"%s":%s%s%s,"settings":{"folder":"%s"}}' "$key" "$open" "$(fragment "$@")" "$close" "$root" |
     env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh /bin/zsh -lc \
       'export PATH="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; "$0" "$1"' \
       "$program" "$verb"

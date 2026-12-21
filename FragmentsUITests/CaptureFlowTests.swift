@@ -193,13 +193,13 @@ final class CaptureFlowTests: XCTestCase {
         """.write(to: folder.appending(path: "open"), atomically: true, encoding: .utf8)
     }
 
-    /// Rex is the bundled launch action on ⌘⇧↩. Its settings start from the old Settings → Claude Code values, which
-    /// the launch arguments set; the session it starts is kept, ↩ in the list shows it again, its row says what Claude
-    /// is waiting on, t names it, and a name changed in Rex comes back as the title.
+    /// Rex is the bundled launch action on ⌘⇧↩. Its folder starts from the old Settings → Claude Code value, which the
+    /// launch arguments set; the session it starts runs Claude Code and is kept, ↩ in the list shows it again, its row
+    /// says what Claude is waiting on, t names it, and a name changed in Rex comes back as the title.
     func testRexStartsASessionAndComesBackToIt() throws {
         try addFakeRex()
         try addFakeOpen()
-        var app = launch(defaults: ["projectFolder": folder.path, "effort": "high"])
+        var app = launch(defaults: ["projectFolder": folder.path])
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("say hello")
@@ -218,7 +218,7 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertNotNil(resume.flatMap { UUID(uuidString: String($0)) }, "Claude's conversation in \(contents)")
         let log = try String(contentsOf: folder.appending(path: "rex.log"), encoding: .utf8)
         XCTAssertTrue(log.hasPrefix("new frag-\(file.dropLast(3)) --cwd \(folder.path) "), log)
-        XCTAssertTrue(log.contains("'--effort' 'high' '--' 'say hello'"), log)
+        XCTAssertTrue(log.contains("'claude' '--session-id' '\(resume ?? "")' '--' 'say hello'"), log)
         XCTAssertTrue(log.hasSuffix("-C c1 do session.select session_id=session:new\n"), log)
 
         app = launchList(listing: "Rex")
