@@ -65,6 +65,11 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
         manifest?.icon ?? kind?.icon ?? ActionType.run.icon
     }
 
+    public var reporting: Reporting? {
+        guard kind == .launch else { return nil }
+        return manifest?.reports.flatMap(Reporting.init(rawValue:))
+    }
+
     public var didNotCompile: Bool {
         manifest == nil && !isBuilding && problem != nil
     }
@@ -74,7 +79,7 @@ public struct ActionInfo: Identifiable, Equatable, Sendable {
         switch verb {
         case .attach: return app
         case .start: return manifest.startBringsAppForward == true ? app : nil
-        case .retitle, .titles, .end: return nil
+        case .retitle, .titles, .end, .states, .watch: return nil
         }
     }
 }
@@ -121,9 +126,10 @@ public struct ActionRun: Equatable, Sendable {
     }
 }
 
-public struct TitlesRun: Equatable, Sendable {
+public struct LaunchedRun: Equatable, Sendable {
     public var program: URL
-    public var input: TitlesInput
+    public var verb: ActionVerb
+    public var input: LaunchedInput
 }
 
 public enum ActionCatalog {

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Prefs.register()
         Prefs.moveClaudeCodeSettingsToRex()
         registerHotKeys()
+        if !CommandLine.arguments.contains("--snapshot") { panel.startReporting() }
         ActionHost.shared.refresh()
         UNUserNotificationCenter.current().delegate = self
         Updater.shared.start()
@@ -23,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let i = arguments.firstIndex(of: "--snapshot"), i + 1 < arguments.count {
             Snapshot.run(into: URL(filePath: arguments[i + 1]), panel: panel)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ActionHost.shared.stopWatching()
     }
 
     nonisolated func userNotificationCenter(

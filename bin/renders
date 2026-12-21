@@ -32,7 +32,8 @@ tour() {
   mkdir -p "$out"
   cp -R "$root/fixtures" "$fixtures_on_one_path_so_compiler_errors_match"
   local no_side_effects=(--env FRAGMENTS_DIR="$fixtures_on_one_path_so_compiler_errors_match"
-    --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 --env FRAGMENTS_REX=/nonexistent
+    --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1
+    --env FRAGMENTS_REX="$fixtures_on_one_path_so_compiler_errors_match/rex"
     --env FRAGMENTS_RELEASES="$fixtures_on_one_path_so_compiler_errors_match/releases.json")
   local same_pixels_every_run=(-AppleShowScrollBars WhenScrolling
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1)

@@ -8,8 +8,8 @@ public enum LoginShell {
     public static let pathLine =
         #"export PATH="\#(rexBinDir):$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH""#
 
-    public static func command(_ argv: [String]) -> String {
-        pathLine + "; " + argv.map(\.shellQuoted).joined(separator: " ")
+    public static func command(_ argv: [String], replacingShell: Bool = false) -> String {
+        pathLine + "; " + (replacingShell ? "exec " : "") + argv.map(\.shellQuoted).joined(separator: " ")
     }
 }
 

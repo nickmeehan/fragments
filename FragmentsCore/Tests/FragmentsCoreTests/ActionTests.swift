@@ -54,10 +54,51 @@ private func launch(_ verb: String, _ fragment: Fragment) throws -> Data? {
 }
 
 private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
-    let data = try ActionWire.encoder.encode(TitlesInput(fragments: fragments))
+    try launched("titles", fragments, as: Ticket.self)
+}
+
+private func launched<A: LaunchAction>(
+    _ verb: String, _ fragments: [Fragment], as action: A.Type, emit: @escaping @Sendable (Data) -> Void = { _ in }
+) throws -> Data? {
+    let data = try ActionWire.encoder.encode(LaunchedInput(fragments: fragments))
     return try ActionProgram.respond(
-        to: "titles", input: { data }, as: Ticket.self, type: .launch, titles: ActionProgram.titles,
-        perform: ActionProgram.launch)
+        to: verb, input: { data }, as: A.self, type: .launch,
+        launched: { action, verb, fragments, emit in
+            try ActionProgram.launched(action, verb, fragments, emit: emit)
+        }, emit: emit, perform: { action, verb, fragment in try ActionProgram.launch(action, verb, fragment) })
+}
+
+private struct Chore: ReportsState {
+    static let name = "Chore"
+    static let chord: Chord = "cmd+j"
+
+    func start(_ fragment: Fragment) throws -> Session { Session(id: "C-\(fragment.id)") }
+    func attach(_ fragment: Fragment, to session: Session) throws -> Session { session }
+    func states(of fragments: [Fragment]) throws -> [Fragment.ID: Report] {
+        Dictionary(uniqueKeysWithValues: fragments.map { ($0.id, Report(.needsYou, because: "due today")) })
+    }
+}
+
+private struct Pager: WatchesState {
+    static let name = "Pager"
+    static let chord: Chord = "cmd+p"
+
+    func start(_ fragment: Fragment) throws -> Session { Session(id: "P-\(fragment.id)") }
+    func attach(_ fragment: Fragment, to session: Session) throws -> Session { session }
+    func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
+        report(Dictionary(uniqueKeysWithValues: fragments.map { ($0.id, Report(.working)) }))
+        if let first = fragments.first { report([first.id: nil]) }
+    }
+}
+
+private func watched<A: LaunchAction>(_ fragments: [Fragment], as action: A.Type) throws -> String {
+    let url = FileManager.default.temporaryDirectory.appending(path: "watch-\(UUID().uuidString)")
+    _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let stdout = try FileHandle(forWritingTo: url)
+    _ = try? launched("watch", fragments, as: A.self, emit: { stdout.write($0) })
+    try stdout.close()
+    return try String(contentsOf: url, encoding: .utf8)
 }
 
 private struct Listen: DictationTool {
@@ -194,6 +235,53 @@ private struct Listen: DictationTool {
         let output = try #require(try launchTitles([started, sample]))
         #expect(try ActionWire.decoder.decode(TitlesResult.self, from: output) == TitlesResult(titles: [:]))
         #expect(throws: ActionProgram.Failure.self) { try respond("titles", ActionInput(fragment: sample)) }
+    }
+
+    @Test func theManifestSaysHowAnActionReports() {
+        #expect(ActionProgram.manifest(of: Chore.self, type: .launch).reports == "asked")
+        #expect(ActionProgram.manifest(of: Pager.self, type: .launch).reports == "told")
+        #expect(ActionProgram.manifest(of: Ticket.self, type: .launch).reports == nil)
+        #expect(ActionProgram.manifest(of: Remind.self, type: .run).reports == nil)
+    }
+
+    @Test func statesAnswerForEveryFragmentAtOnce() throws {
+        var other = sample
+        other.id = "20261111-090000-00fe"
+        let output = try #require(try launched("states", [sample, other], as: Chore.self))
+        #expect(
+            try ActionWire.decoder.decode(StatesResult.self, from: output)
+                == StatesResult(states: [
+                    sample.id: Report(.needsYou, because: "due today"),
+                    other.id: Report(.needsYou, because: "due today"),
+                ]))
+    }
+
+    @Test func watchPrintsALineAtEachReport() throws {
+        var other = sample
+        other.id = "20261111-090000-00fe"
+        #expect(try launched("watch", [sample], as: Pager.self) == nil)
+        #expect(
+            try watched([sample, other], as: Pager.self) == """
+                {"states":{"\(other.id)":{"state":"working"},"\(sample.id)":{"state":"working"}}}
+                {"states":{"\(sample.id)":null}}
+
+                """)
+    }
+
+    @Test func anActionThatDoesNotReportRefusesStatesAndWatch() {
+        #expect(throws: ActionProgram.Failure.self) { try launched("states", [sample], as: Ticket.self) }
+        #expect(throws: ActionProgram.Failure.self) { try launched("watch", [sample], as: Ticket.self) }
+        #expect(throws: ActionProgram.Failure.self) { try launched("states", [sample], as: Pager.self) }
+        #expect(throws: ActionProgram.Failure.self) { try respond("states", ActionInput(fragment: sample)) }
+    }
+
+    @Test func reportsSurviveTheWire() throws {
+        let result = StatesResult(states: ["a": Report(.needsYou, because: "asking to run ls"), "b": nil])
+        let data = try ActionWire.encoder.encode(result)
+        #expect(
+            String(decoding: data, as: UTF8.self)
+                == #"{"states":{"a":{"because":"asking to run ls","state":"needsYou"},"b":null}}"#)
+        #expect(try ActionWire.decoder.decode(StatesResult.self, from: data) == result)
     }
 
     @Test func noTitleAndUnknownStayApartOnTheWire() throws {
@@ -376,6 +464,9 @@ private func lengthPrefixed(_ id: String) -> String {
         "new "*) echo '{"session_id": "session:new"}' ;;
         "session inspect") [ -e alive ] && echo '{"session_id": "session:alive"}' || { echo not found; exit 3; } ;;
         "session ls") [ -e ls-fails ] && { echo 'no server'; exit 1; } || cat sessions ;;
+        "block ls") cat "blocks-$4" 2>/dev/null || { echo 'no such session'; exit 1; } ;;
+        "block call") cat "status-$4-$6" 2>/dev/null || echo '{"records": []}' ;;
+        "events --all") cat events 2>/dev/null ;;
         "client list") echo '{"clients": [{"client_id": "client:app", "info": {"kind": "app"},
             "connection_state": "connected"}]}' ;;
         *) if [ -e select-fails ]; then echo 'Turn on Remote Control'; exit 1; fi ;;
@@ -597,6 +688,127 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(result.status == 0)
         #expect(result.output.utf8.count == 200_000)
     }
+
+    @Test func aProgramStatusBecomesAReport() {
+        #expect(Rex.report(["state": "working", "msg": "Reading files"]) == Report(.working, because: "Reading files"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "permission", "msg": "approve Bash: ls"])
+                == Report(.needsYou, because: "approve Bash: ls"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "question"]) == Report(.needsYou, because: "asking a question"))
+        #expect(
+            Rex.report(["state": "blocked", "kind": "auth", "msg": ""]) == Report(.needsYou, because: "needs a login"))
+        #expect(Rex.report(["state": "blocked"]) == Report(.needsYou))
+        #expect(
+            Rex.report(["state": "error", "msg": "API overloaded"])
+                == Report(.needsYou, because: "failed: API overloaded"))
+        #expect(Rex.report(["state": "error"]) == Report(.needsYou, because: "failed"))
+        #expect(Rex.report(["state": "done"]) == Report(.done))
+        #expect(Rex.report(["state": "idle"]) == Report(.idle))
+        #expect(Rex.report(["state": "asleep"]) == nil)
+    }
+
+    @Test func theRootRecordOfTheFirstBlockIsWhereClaudeStands() {
+        let records = #"{"records": [{"id": "a1b2", "state": "working"}, {"state": "blocked", "kind": "question"}]}"#
+        #expect(Rex.state(in: records) == Report(.needsYou, because: "asking a question"))
+        #expect(Rex.state(in: #"{"records": [{"id": "a1b2", "state": "working"}]}"#) == nil)
+        #expect(Rex.state(in: #"{"records": [{"id": "", "state": "done"}]}"#) == Report(.done))
+        #expect(Rex.firstBlock(in: #"{"blocks": [{"block_id": "block:2"}, {"block_id": "block:1"}]}"#) == "block:1")
+        #expect(Rex.firstBlock(in: "no server") == nil)
+    }
+
+    @Test func eventLinesThatChangeWhereAProgramStands() {
+        func status(_ name: String, _ payload: String) -> String {
+            #"{"type":"session_event","payload":{"session_id":"session:a","event":{"type":"block_event","payload":"#
+                + #"{"block_id":"block:1","name":"\#(name)","payload":\#(payload)}}}}"#
+        }
+        let changed = status(
+            "program_status_changed",
+            #"{"id":"","record":{"state":"blocked","kind":"permission","msg":"approve Bash: ls"},"reason":"report"}"#)
+        #expect(
+            Rex.change(in: changed)
+                == Rex.Change(
+                    session: "session:a", block: "block:1", report: Report(.needsYou, because: "approve Bash: ls")))
+        #expect(Rex.change(in: status("program_status_changed", #"{"id":"a1b2","record":{"state":"working"}}"#)) == nil)
+        #expect(
+            Rex.change(in: status("program_status_removed", #"{"ids":["","a1b2"],"reason":"child_exited"}"#))
+                == Rex.Change(session: "session:a", block: "block:1", report: nil))
+        #expect(Rex.change(in: status("program_status_removed", #"{"ids":["a1b2"],"reason":"clear"}"#)) == nil)
+        #expect(Rex.change(in: status("pwd_changed", #"{"pwd":"/tmp"}"#)) == nil)
+        let closed =
+            #"{"type":"session_event","payload":{"session_id":"session:a","event":{"type":"block_closed","#
+            + #""payload":{"block_id":"block:1"}}}}"#
+        #expect(Rex.change(in: closed) == Rex.Change(session: "session:a", block: "block:1", report: nil))
+        #expect(
+            Rex.change(in: #"{"type":"session_destroyed","payload":{"session_id":"session:a"}}"#)
+                == Rex.Change(session: "session:a", block: nil, report: nil))
+        #expect(Rex.change(in: #"{"type":"client_joined","payload":{"client":{"client_id":"client:9"}}}"#) == nil)
+        #expect(Rex.change(in: "rex: lost the server") == nil)
+    }
+
+    @Test func watchReportsEachSessionThenFollowsRexsEvents() throws {
+        let rex = try rex()
+        func launched(_ number: Int, _ session: Session) -> Fragment {
+            var fragment = sample
+            fragment.id = "20261111-090000-000\(number)"
+            fragment.session = session
+            return fragment
+        }
+        let a = launched(1, Session(id: "session:a", resume: "conversation-a"))
+        let b = launched(2, Session(id: "session:b", resume: "conversation-b"))
+        let old = launched(3, Session(id: "conversation-old"))
+        let gone = launched(4, Session(id: "session:gone", resume: "conversation-gone"))
+        func write(_ text: String, to name: String) throws {
+            try text.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
+        }
+        try write(#"{"blocks": [{"block_id": "block:2"}, {"block_id": "block:1"}]}"#, to: "blocks-session:a")
+        try write(#"{"records": [{"state": "working", "msg": "Reading files"}]}"#, to: "status-session:a-block:1")
+        try write(#"{"blocks": [{"block_id": "block:7"}]}"#, to: "blocks-session:b")
+        func status(_ session: String, _ block: String, _ name: String, _ payload: String) -> String {
+            #"{"type":"session_event","payload":{"session_id":"\#(session)","event":{"type":"block_event","#
+                + #""payload":{"block_id":"\#(block)","name":"\#(name)","payload":\#(payload)}}}}"#
+        }
+        try write(
+            [
+                #"{"type":"client_joined","payload":{"client":{"client_id":"client:9"}}}"#,
+                status("session:a", "block:2", "program_status_changed", #"{"id":"","record":{"state":"working"}}"#),
+                status(
+                    "session:a", "block:1", "program_status_changed",
+                    #"{"id":"","record":{"state":"blocked","kind":"permission","msg":"approve Bash: ls"}}"#),
+                status("session:b", "block:7", "program_status_changed", #"{"id":"","record":{"state":"idle"}}"#),
+                status("session:gone", "block:1", "program_status_changed", #"{"id":"","record":{"state":"done"}}"#),
+                status("session:a", "block:1", "program_status_removed", #"{"ids":[""],"reason":"child_exited"}"#),
+                #"{"type":"session_destroyed","payload":{"session_id":"session:b"}}"#,
+                "rex: lost the server",
+            ].joined(separator: "\n") + "\n", to: "events")
+        let url = folder.appending(path: "reports")
+        _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+        let reports = try FileHandle(forWritingTo: url)
+        #expect(throws: Rex.Problem.self) {
+            try rex.watch([a, b, old, gone]) { states in
+                reports.write((try? ActionWire.encoder.encode(StatesResult(states: states))) ?? Data())
+                reports.write(Data("\n".utf8))
+            }
+        }
+        try reports.close()
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map {
+            try ActionWire.decoder.decode(StatesResult.self, from: Data($0.utf8)).states
+        }
+        #expect(
+            lines == [
+                [a.id: Report(.working, because: "Reading files")],
+                [a.id: Report(.needsYou, because: "approve Bash: ls")],
+                [b.id: Report(.idle)],
+                [a.id: nil],
+                [b.id: nil],
+            ])
+        let calls = log.split(separator: "\n")
+        #expect(calls.contains("events --all --json"))
+        #expect(calls.contains("block call -s session:a -b block:1 program_status"))
+        #expect(calls.contains("block call -s session:b -b block:7 program_status"))
+        #expect(calls.contains("block ls -s session:gone --json"))
+        #expect(!calls.contains { $0.contains("conversation-old") })
+    }
 }
 
 @Suite struct ActionCatalogTests {
@@ -705,6 +917,25 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(actions[1].problem == "Remind uses ⌘⌃↩.")
     }
 
+    @Test func aLaunchSaysWhetherItIsAskedOrTells() {
+        func reporting(_ id: String, chord: String, type: String = "launch", reports: String?) -> FoundAction {
+            FoundAction(
+                id: id, origin: .yours, program: URL(filePath: "/cache/yours/\(id)/action"),
+                build: .built(Manifest(name: id, chord: chord, type: type, reports: reports)))
+        }
+        let actions = ActionCatalog.resolve(
+            [
+                reporting("asked", chord: "cmd+a", reports: "asked"),
+                reporting("told", chord: "cmd+b", reports: "told"),
+                reporting("quiet", chord: "cmd+d", reports: nil),
+                reporting("newer", chord: "cmd+e", reports: "telepathy"),
+                reporting("run", chord: "cmd+f", type: "run", reports: "asked"),
+            ],
+            choices: [:])
+        let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0.reporting) })
+        #expect(byID == ["asked": .asked, "told": .told, "quiet": nil, "newer": nil, "run": nil])
+    }
+
     @Test func turningOneOffFreesItsChord() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+control+return"), found("standup", chord: "cmd+control+return")],
@@ -805,12 +1036,14 @@ private func lengthPrefixed(_ id: String) -> String {
             ],
             choices: [:])
         let byID = Dictionary(uniqueKeysWithValues: actions.map { ($0.id, $0) })
-        let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end]
+        let verbs: [ActionVerb] = [.start, .attach, .retitle, .titles, .end, .states, .watch]
         #expect(
-            verbs.map { byID["behind"]?.appToBringForward(after: $0) } == [nil, "com.example.behind", nil, nil, nil])
+            verbs.map { byID["behind"]?.appToBringForward(after: $0) } == [
+                nil, "com.example.behind", nil, nil, nil, nil, nil,
+            ])
         #expect(
             verbs.map { byID["front"]?.appToBringForward(after: $0) } == [
-                "com.example.front", "com.example.front", nil, nil, nil,
+                "com.example.front", "com.example.front", nil, nil, nil, nil, nil,
             ])
         #expect(verbs.allSatisfy { byID["old"]?.appToBringForward(after: $0) == nil })
         #expect(verbs.allSatisfy { byID["run"]?.appToBringForward(after: $0) == nil })
@@ -883,6 +1116,16 @@ private func lengthPrefixed(_ id: String) -> String {
         let output = "zprofile says hi\n{\"session\":{\"folder\":\"/p\",\"id\":\"T-1\"}}\n"
         #expect(ActionBuild.session(in: output) == Session(id: "T-1", folder: "/p"))
         #expect(ActionBuild.session(in: "no json here") == nil)
+    }
+
+    @Test func reportsAreReadThroughLoginShellNoise() {
+        let output =
+            "zprofile says hi\n" + #"{"states":{"a":{"because":"asking","state":"needsYou"},"b":null}}"# + "\n"
+        let states = ActionBuild.states(in: output)
+        #expect(states?["a"] == .some(Report(.needsYou, because: "asking")))
+        #expect(states?["b"] == .some(nil))
+        #expect(states?.count == 2)
+        #expect(ActionBuild.states(in: "no json here") == nil)
     }
 
     @Test func theManifestIsReadThroughLoginShellNoise() {

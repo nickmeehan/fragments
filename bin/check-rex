@@ -10,7 +10,8 @@ token=fragments-check-$RANDOM
 id=$(date +%Y%m%d-%H%M%S)-c0de
 label=frag-$id
 rexid=""
-trap 'rex session kill "$label" > /dev/null 2>&1; [ -z "$rexid" ] || rex session kill "$rexid" > /dev/null 2>&1; true' EXIT
+watched=$(mktemp)
+trap 'pkill -f "$program watch"; rex session kill "$label" > /dev/null 2>&1; [ -z "$rexid" ] || rex session kill "$rexid" > /dev/null 2>&1; true' EXIT
 prompt="--check it's \"quoted\" \$HOME: reply with exactly $token and nothing else, using no tools"
 
 fragment() {
@@ -26,7 +27,7 @@ fragment() {
 run_as_app() {
   local verb=$1 key=fragment open="" close=""
   shift
-  if [ "$verb" = titles ]; then key=fragments open="[" close="]"; fi
+  if [ "$verb" = titles ] || [ "$verb" = watch ]; then key=fragments open="[" close="]"; fi
   printf '{"%s":%s%s%s,"settings":{"folder":"%s","effort":"low"}}' "$key" "$open" "$(fragment "$@")" "$close" "$root" |
     env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh /bin/zsh -lc \
       'export PATH="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; "$0" "$1"' \
@@ -53,6 +54,11 @@ grep '"type":"assistant"' "$transcript" | grep -q "$token" || fail "Claude didn'
 grep '"type":"user"' "$transcript" | grep -qF -e "--check it's \\\"quoted\\\" \$HOME" || fail "the prompt arrived changed"
 echo "✓ Claude got the prompt as typed and answered, under the conversation id start returned"
 
+run_as_app watch "$rexid" "$sid" > "$watched" 2>&1 &
+for _ in $(seq 20); do grep -q '"states"' "$watched" && break; sleep 0.5; done
+grep -q '"states"' "$watched" || fail "watch didn't say where Claude stands: $(cat "$watched")"
+echo "✓ watch said where Claude stands: $(head -1 "$watched")"
+
 kept=$(run_as_app attach "$rexid" "$sid") || fail "attach to the live session failed: $kept"
 [ "$(sessions)" = 1 ] || fail "attach to a live session started another"
 [ "$(echo "$kept" | field id)" = "$rexid" ] || fail "attach to a live session handed back another: $kept"
@@ -74,6 +80,10 @@ run_as_app titles "$rexid" "$sid" | grep -qF "\"$id\":null" || fail "titles didn
 echo "✓ a name changed in Rex comes back as the title, and $label as none"
 
 rex session kill "$label" > /dev/null
+for _ in $(seq 20); do grep -q "\"$id\":null" "$watched" && break; sleep 0.5; done
+grep -q "\"$id\":null" "$watched" || fail "watch didn't hear the session go: $(cat "$watched")"
+pkill -f "$program watch" || true
+echo "✓ watch heard the session go: $(tail -1 "$watched")"
 reopened=$(run_as_app attach "$rexid" "$sid") || fail "attach after the session was gone failed: $reopened"
 rexid=$(echo "$reopened" | field id)
 rex session inspect --json -- "$label" | grep -qF "\"session_id\": \"$rexid\"" ||

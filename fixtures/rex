@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$1 $2" in
+"block ls") echo '{"blocks": [{"block_id": "block:1"}]}' ;;
+"block call")
+  case "$4" in
+  session:01a1c000-0000-7000-8000-000000000004)
+    echo '{"records": [{"state": "blocked", "kind": "permission", "msg": "approve Bash: git push"}]}' ;;
+  session:01a1c000-0000-7000-8000-000000000001) echo '{"records": [{"state": "working"}]}' ;;
+  *) echo '{"records": []}' ;;
+  esac ;;
+"events --all") exec sleep 300 ;;
+*) exit 1 ;;
+esac

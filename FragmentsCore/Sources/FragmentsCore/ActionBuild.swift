@@ -34,6 +34,10 @@ public enum ActionBuild {
         decode(TitlesResult.self, in: output)?.titles
     }
 
+    public static func states(in output: String) -> [String: Report?]? {
+        decode(StatesResult.self, in: output)?.states
+    }
+
     private static func decode<T: Decodable>(_ type: T.Type, in output: String) -> T? {
         guard let start = output.firstIndex(of: "{"), let end = output.lastIndex(of: "}"), start < end else {
             return nil

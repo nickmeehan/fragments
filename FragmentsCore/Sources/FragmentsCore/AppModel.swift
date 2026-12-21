@@ -63,6 +63,7 @@ public final class AppModel {
     public var titleDraft = ""
     public private(set) var listFilter = ""
     public private(set) var update: Update?
+    public private(set) var reports: [Fragment.ID: Report] = [:]
     public private(set) var isInstalling = false
     public private(set) var updateProblem: String?
 
@@ -164,13 +165,35 @@ public final class AppModel {
         if mode == .list { reload() }
     }
 
-    public var titleRuns: [TitlesRun] {
-        actions.filter { $0.kind == .launch }.compactMap { action in
+    public var titleRuns: [LaunchedRun] {
+        runs(.titles, for: actions.filter { $0.kind == .launch }, in: fragments)
+    }
+
+    public var stateRuns: [LaunchedRun] {
+        runs(.states, for: actions.filter { $0.reporting == .asked }, in: (try? store.all()) ?? [])
+    }
+
+    public var watchRuns: [LaunchedRun] {
+        runs(.watch, for: actions.filter { $0.reporting == .told }, in: (try? store.all()) ?? [])
+    }
+
+    private func runs(_ verb: ActionVerb, for actions: [ActionInfo], in fragments: [Fragment]) -> [LaunchedRun] {
+        actions.compactMap { action in
             let launched = fragments.filter { $0.action == action.id && $0.session != nil }
             guard !launched.isEmpty else { return nil }
-            return TitlesRun(
-                program: action.program, input: TitlesInput(fragments: launched, settings: action.settings))
+            return LaunchedRun(
+                program: action.program, verb: verb,
+                input: LaunchedInput(fragments: launched, settings: action.settings))
         }
+    }
+
+    public func adoptStates(_ states: [Fragment.ID: Report?], asked: [Fragment] = []) {
+        for fragment in asked where states[fragment.id] == nil { reports[fragment.id] = nil }
+        for (id, report) in states { reports[id] = report }
+    }
+
+    public func forgetStates(of fragments: [Fragment]) {
+        for fragment in fragments { reports[fragment.id] = nil }
     }
 
     public func adoptTitles(_ titles: [Fragment.ID: String?], asked: [Fragment]) {
@@ -375,6 +398,7 @@ public final class AppModel {
         reload()
         selection = min(selection, max(shown.count - 1, 0))
         guard trashed else { return .handled }
+        reports[fragment.id] = nil
         return launchRun(.end, fragment).map { .end($0) } ?? .handled
     }
 

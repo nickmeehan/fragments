@@ -2,7 +2,7 @@ import Foundation
 import FragmentsAction
 
 @main
-struct Rex: LaunchAction {
+struct Rex: LaunchAction, WatchesState {
     static let name = "Rex"
     static let chord: Chord = "cmd+shift+return"
     static let icon = "terminal"
@@ -54,6 +54,29 @@ struct Rex: LaunchAction {
             titles[fragment.id] = label == Rex.untitledLabel(for: fragment) ? nil : label
         }
         return titles
+    }
+
+    func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
+        let events = try Rex.Lines(rex(["events", "--all", "--json"]))
+        defer { events.stop() }
+        var agents: [String: (fragment: Fragment.ID, block: String)] = [:]
+        var now: [Fragment.ID: Report?] = [:]
+        for fragment in fragments {
+            guard let id = fragment.session?.rexID else { continue }
+            let listed = try Rex.run(rex(["block", "ls", "-s", id, "--json"]))
+            guard listed.status == 0, let block = Rex.firstBlock(in: listed.output) else { continue }
+            agents[id] = (fragment.id, block)
+            let status = try Rex.run(rex(["block", "call", "-s", id, "-b", block, "program_status"]))
+            if status.status == 0, let state = Rex.state(in: status.output) { now[fragment.id] = state }
+        }
+        report(now)
+        while let line = events.next() {
+            guard let change = Rex.change(in: line), let agent = agents[change.session],
+                change.block == nil || change.block == agent.block
+            else { continue }
+            report([agent.fragment: change.report])
+        }
+        throw Problem("Rex's event stream ended.\n" + events.last)
     }
 
     func claude(_ fragment: Fragment, sessionID: String) -> [String] {
@@ -157,6 +180,76 @@ extension Rex {
         return live?["client_id"] as? String
     }
 
+    static func firstBlock(in output: String) -> String? {
+        let blocks = json(in: output)?["blocks"] as? [[String: Any]] ?? []
+        return blocks.compactMap { $0["block_id"] as? String }.min()
+    }
+
+    static func state(in output: String) -> Report? {
+        let records = json(in: output)?["records"] as? [[String: Any]] ?? []
+        return records.first(where: isRoot).flatMap(report)
+    }
+
+    struct Change: Equatable {
+        var session: String
+        var block: String?
+        var report: Report?
+    }
+
+    static func change(in line: String) -> Change? {
+        guard let outer = json(in: line), let payload = outer["payload"] as? [String: Any],
+            let session = payload["session_id"] as? String
+        else { return nil }
+        switch outer["type"] as? String {
+        case "session_destroyed":
+            return Change(session: session, block: nil, report: nil)
+        case "session_event":
+            guard let event = payload["event"] as? [String: Any], let inner = event["payload"] as? [String: Any],
+                let block = inner["block_id"] as? String
+            else { return nil }
+            if event["type"] as? String == "block_closed" { return Change(session: session, block: block, report: nil) }
+            guard event["type"] as? String == "block_event", let status = inner["payload"] as? [String: Any] else {
+                return nil
+            }
+            switch inner["name"] as? String {
+            case "program_status_changed":
+                guard isRoot(status), let record = status["record"] as? [String: Any] else { return nil }
+                return Change(session: session, block: block, report: report(record))
+            case "program_status_removed":
+                guard (status["ids"] as? [String])?.contains("") == true else { return nil }
+                return Change(session: session, block: block, report: nil)
+            default:
+                return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    private static func isRoot(_ record: [String: Any]) -> Bool {
+        (record["id"] as? String ?? "").isEmpty
+    }
+
+    static func report(_ record: [String: Any]) -> Report? {
+        let message = (record["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        switch record["state"] as? String {
+        case "working": return Report(.working, because: message)
+        case "done": return Report(.done, because: message)
+        case "idle": return Report(.idle, because: message)
+        case "error": return Report(.needsYou, because: "failed" + (message.map { ": " + $0 } ?? ""))
+        case "blocked":
+            let asking: String? =
+                switch record["kind"] as? String {
+                case "permission": "asking permission"
+                case "question": "asking a question"
+                case "auth": "needs a login"
+                default: nil
+                }
+            return Report(.needsYou, because: message ?? asking)
+        default: return nil
+        }
+    }
+
     static func labels(in output: String) -> [String: String] {
         let sessions = json(in: output)?["sessions"] as? [[String: Any]] ?? []
         var labels: [String: String] = [:]
@@ -171,6 +264,46 @@ extension Rex {
             return nil
         }
         return try? JSONSerialization.jsonObject(with: Data(output[start...end].utf8)) as? [String: Any]
+    }
+
+    final class Lines {
+        private let process = Process()
+        private let output: FileHandle
+        private var buffer = Data()
+        private(set) var last = ""
+
+        init(_ argv: [String]) throws {
+            process.executableURL = URL(filePath: "/usr/bin/env")
+            process.arguments = argv
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            output = pipe.fileHandleForReading
+            try process.run()
+        }
+
+        func next() -> String? {
+            while true {
+                if let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = String(decoding: buffer[..<newline], as: UTF8.self)
+                    buffer = Data(buffer[buffer.index(after: newline)...])
+                    last = line
+                    return line
+                }
+                let chunk = output.availableData
+                guard !chunk.isEmpty else {
+                    guard !buffer.isEmpty else { return nil }
+                    defer { buffer = Data() }
+                    last = String(decoding: buffer, as: UTF8.self)
+                    return last
+                }
+                buffer += chunk
+            }
+        }
+
+        func stop() {
+            if process.isRunning { process.terminate() }
+        }
     }
 
     static func run(_ argv: [String]) throws -> (status: Int32, output: String) {

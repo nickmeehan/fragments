@@ -16,6 +16,17 @@ final class ActionHost {
     var isRefreshing: Bool { refreshing }
     @ObservationIgnored private var refreshAgain = false
 
+    private struct Watcher {
+        var run: LaunchedRun
+        var process: Process
+        var id: Int
+        var heard = false
+    }
+
+    @ObservationIgnored private var watchers: [URL: Watcher] = [:]
+    @ObservationIgnored private var watchersStarted = 0
+    var isWatchStarting: Bool { watchers.values.contains { !$0.heard } }
+
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
     static var yoursDictationDirectory: URL { Prefs.fragmentsDirectory.appending(path: "dictation") }
 
@@ -94,13 +105,77 @@ final class ActionHost {
         Shell.run(open + ["-b", bundleID])
     }
 
-    func titles(_ run: TitlesRun, adopt: @escaping @MainActor @Sendable ([String: String?]) -> Void) {
+    func titles(_ run: LaunchedRun, adopt: @escaping @MainActor @Sendable ([String: String?]) -> Void) {
         Task.detached(priority: .utility) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
-            let result = Shell.run([run.program.path, ActionVerb.titles.rawValue], input: input, timeout: 10)
+            let result = Shell.run([run.program.path, run.verb.rawValue], input: input, timeout: 10)
             guard result.status == 0, let titles = ActionBuild.titles(in: result.output) else { return }
             await adopt(titles)
         }
+    }
+
+    func states(_ run: LaunchedRun, answer: @escaping @MainActor @Sendable ([String: Report?]?) -> Void) {
+        Task.detached(priority: .utility) {
+            let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
+            let result = Shell.run([run.program.path, run.verb.rawValue], input: input, timeout: 10)
+            await answer(result.status == 0 ? ActionBuild.states(in: result.output) : nil)
+        }
+    }
+
+    func watch(
+        _ runs: [LaunchedRun], report: @escaping @MainActor @Sendable ([String: Report?], _ asked: [Fragment]) -> Void,
+        ended: @escaping @MainActor @Sendable ([Fragment]) -> Void
+    ) {
+        let wanted = Dictionary(runs.map { ($0.program, $0) }, uniquingKeysWith: { first, _ in first })
+        for (program, watcher) in watchers where wanted[program] != watcher.run {
+            watcher.process.terminate()
+            watchers[program] = nil
+            if wanted[program] == nil { ended(watcher.run.input.fragments) }
+        }
+        for (program, run) in wanted where watchers[program] == nil {
+            watchersStarted += 1
+            let id = watchersStarted
+            let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
+            let process = Shell.stream(
+                [program.path, run.verb.rawValue], input: input,
+                line: { line in
+                    guard let states = ActionBuild.states(in: line) else { return }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.heard(states, from: run, watch: id, report: report) }
+                    }
+                },
+                ended: {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.watchEnded(run, watch: id, ended: ended) }
+                    }
+                })
+            guard let process else {
+                ended(run.input.fragments)
+                continue
+            }
+            watchers[program] = Watcher(run: run, process: process, id: id)
+        }
+    }
+
+    func stopWatching() {
+        for watcher in watchers.values { watcher.process.terminate() }
+        watchers = [:]
+    }
+
+    private func heard(
+        _ states: [String: Report?], from run: LaunchedRun, watch id: Int,
+        report: @MainActor ([String: Report?], _ asked: [Fragment]) -> Void
+    ) {
+        guard var watcher = watchers[run.program], watcher.id == id else { return }
+        report(states, watcher.heard ? [] : run.input.fragments)
+        watcher.heard = true
+        watchers[run.program] = watcher
+    }
+
+    private func watchEnded(_ run: LaunchedRun, watch id: Int, ended: @MainActor ([Fragment]) -> Void) {
+        guard watchers[run.program]?.id == id else { return }
+        watchers[run.program] = nil
+        ended(run.input.fragments)
     }
 
     private static func fail(_ message: String, _ detail: String) {
