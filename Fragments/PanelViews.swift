@@ -48,7 +48,7 @@ struct CaptureView: View {
             }
         }
         .padding(16)
-        .modifier(TakesFocus(focused: $focused))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused))
     }
 }
 
@@ -62,7 +62,7 @@ struct DetailView: View {
             Footer(["esc back (saves)"])
         }
         .padding(16)
-        .modifier(TakesFocus(focused: $focused))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused))
     }
 }
 
@@ -146,7 +146,7 @@ private struct Row: View {
                     .font(.fragmentHeading)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    .modifier(TakesFocus(focused: $focused))
+                    .modifier(AsksForFocusUntilItSticks(focused: $focused))
                     .accessibilityIdentifier("title")
             } else {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
@@ -175,16 +175,19 @@ private struct Editor: View {
     }
 }
 
-private struct TakesFocus: ViewModifier {
+private let focusAsksSinceSwiftUICanDropOne = 10
+private let pauseBetweenFocusAsks = Duration.milliseconds(30)
+
+private struct AsksForFocusUntilItSticks: ViewModifier {
     let focused: FocusState<Bool>.Binding
     var wanted = true
 
     func body(content: Content) -> some View {
         content.task(id: wanted) {
             guard wanted else { return }
-            for _ in 0..<10 {
+            for _ in 0..<focusAsksSinceSwiftUICanDropOne {
                 if !focused.wrappedValue { focused.wrappedValue = true }
-                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                do { try await Task.sleep(for: pauseBetweenFocusAsks) } catch { return }
             }
         }
     }
@@ -247,7 +250,7 @@ private struct FilterField: View {
         }
         .font(.system(size: 17))
         .padding(.horizontal, 8)
-        .modifier(TakesFocus(focused: $focused, wanted: focus))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused, wanted: focus))
     }
 }
 
@@ -418,7 +421,7 @@ struct ActionSettingsView: View {
                         TextField(spec.placeholder ?? "", text: $model.settingDraft)
                             .textFieldStyle(.plain)
                             .focused($focused)
-                            .modifier(TakesFocus(focused: $focused))
+                            .modifier(AsksForFocusUntilItSticks(focused: $focused))
                     }
                 }
                 .padding(.horizontal, 6)

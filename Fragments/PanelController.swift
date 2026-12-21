@@ -8,6 +8,11 @@ final class FloatingPanel: NSPanel {
 
 @MainActor
 final class PanelController {
+    private enum KeyRouting {
+        case passOn
+        case swallow
+    }
+
     private static let editorFocusDelay: TimeInterval = 0.3
 
     let model: AppModel
@@ -37,7 +42,10 @@ final class PanelController {
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            return self.handle(event)
+            switch self.handle(event) {
+            case .passOn: return event
+            case .swallow: return nil
+            }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main)
         {
@@ -95,12 +103,17 @@ final class PanelController {
         }
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
-        guard event.window === panel else { return event }
+    private var aPassedOnKeyWouldBeep: Bool {
+        let theEditorIsItsOnlyTaker = panel.firstResponder is NSTextView
+        return !theEditorIsItsOnlyTaker
+    }
+
+    private func handle(_ event: NSEvent) -> KeyRouting {
+        guard event.window === panel else { return .passOn }
         let command = Key(event).map { model.handle($0) } ?? .ignored
         switch command {
         case .ignored:
-            return panel.firstResponder is NSTextView ? event : nil
+            return aPassedOnKeyWouldBeep ? .swallow : .passOn
         case .handled:
             break
         case .close:
@@ -124,7 +137,7 @@ final class PanelController {
         case .install(let update):
             Updater.shared.install(update, model: model)
         }
-        return nil
+        return .swallow
     }
 }
 

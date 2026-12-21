@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+echo "Drives the real Rex and Claude Code with a harmless prompt, in this checkout, at low effort and with no tools."
+echo "Needs Rex running with Remote Control on, and Claude Code signed in."
 swift build --package-path FragmentsCore --product Rex -q
 program=$(swift build --package-path FragmentsCore --product Rex --show-bin-path)/Rex
 token=fragments-check-$RANDOM

@@ -52,6 +52,7 @@ run() {
     *)
       echo "❌ $1 is not a step of bin/ci"
       echo "   its steps: xcodegen mtimes format lint comments core renders-tests ci-tests build ui-build ui-test"
+      echo "   ui-test runs what ui-build left in build/; CI_UI_TESTS narrows it with -only-testing and -skip-testing"
       failed=1
       ;;
   esac

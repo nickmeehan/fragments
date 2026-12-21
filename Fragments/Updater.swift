@@ -52,10 +52,10 @@ final class Updater {
         guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
         let content = UNMutableNotificationContent()
         content.title = "New version drop, \(update.version) is out!"
-        guard
-            (try? await center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil)))
-                != nil
-        else { return }
+        let oneIDSoANewerUpdateReplacesTheOldNotice = "update"
+        let request = UNNotificationRequest(
+            identifier: oneIDSoANewerUpdateReplacesTheOldNotice, content: content, trigger: nil)
+        guard (try? await center.add(request)) != nil else { return }
         UserDefaults.standard.set(update.version, forKey: Prefs.announcedUpdate)
     }
 
@@ -87,14 +87,16 @@ final class Updater {
     }
 
     private func download(_ update: Update, beside app: URL) async throws -> URL {
-        let folder = try FileManager.default.url(
+        let folderOnTheAppsVolumeSoTheSwapIsARename = try FileManager.default.url(
             for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         let (zip, response) = try await URLSession.shared.download(from: update.zip)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw Problem("GitHub answered \(status).") }
-        let unzipped = await Task.detached { Shell.run(["/usr/bin/ditto", "-x", "-k", zip.path, folder.path]) }.value
+        let unzipped = await Task.detached {
+            Shell.run(["/usr/bin/ditto", "-x", "-k", zip.path, folderOnTheAppsVolumeSoTheSwapIsARename.path])
+        }.value
         guard unzipped.status == 0 else { throw Problem(unzipped.output) }
-        let new = folder.appending(path: "Fragments.app")
+        let new = folderOnTheAppsVolumeSoTheSwapIsARename.appending(path: "Fragments.app")
         let bundle = Bundle(url: new)
         guard bundle?.bundleIdentifier == Bundle.main.bundleIdentifier,
             bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == update.version

@@ -18,7 +18,8 @@ build() {
 }
 
 tour() {
-  local tree=$1 into=$2 coverage=${3:-} fixtures=$out/fixtures profile=()
+  local tree=$1 into=$2 coverage=${3:-} profile=()
+  local fixtures_on_one_path_so_compiler_errors_match=$out/fixtures
   local app=$tree/build/DerivedData/Build/Products/Debug/Fragments.app
   [ -d "$app" ] || { echo "No app at $app: bin/renders build makes it." >&2; exit 1; }
   if [ -n "$coverage" ]; then
@@ -27,11 +28,12 @@ tour() {
     local continuous_mode=%c
     profile=(--env LLVM_PROFILE_FILE="$coverage/tour.profraw$continuous_mode")
   fi
-  rm -rf "$fixtures" "$into"
+  rm -rf "$fixtures_on_one_path_so_compiler_errors_match" "$into"
   mkdir -p "$out"
-  cp -R "$root/fixtures" "$fixtures"
-  local no_side_effects=(--env FRAGMENTS_DIR="$fixtures" --env FRAGMENTS_CHOICES_IN_MEMORY=1
-    --env FRAGMENTS_NO_DICTATION=1 --env FRAGMENTS_REX=/nonexistent --env FRAGMENTS_RELEASES="$fixtures/releases.json")
+  cp -R "$root/fixtures" "$fixtures_on_one_path_so_compiler_errors_match"
+  local no_side_effects=(--env FRAGMENTS_DIR="$fixtures_on_one_path_so_compiler_errors_match"
+    --env FRAGMENTS_CHOICES_IN_MEMORY=1 --env FRAGMENTS_NO_DICTATION=1 --env FRAGMENTS_REX=/nonexistent
+    --env FRAGMENTS_RELEASES="$fixtures_on_one_path_so_compiler_errors_match/releases.json")
   local same_pixels_every_run=(-AppleShowScrollBars WhenScrolling
     -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 1)
   open -n -W "${no_side_effects[@]}" ${profile[@]+"${profile[@]}"} "$app" \
