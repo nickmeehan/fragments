@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+ci = !ENV.fetch("CI", "").match?(/\A(|0|false|no)\z/i)
+unless system("git", "rev-parse", "-q", "--verify", "origin/main^{commit}", out: File::NULL)
+  abort "no origin/main to check the branch's commits against: CI's checkout needs fetch-depth: 0" if ci
+  exit
+end
+checker = File.join(__dir__, "check-commit-msg")
+IO.popen(%w[git log --format=%s origin/main..HEAD], &:readlines).each do |subject|
+  IO.popen([checker, "-"], "w") { |io| io.write(subject) }
+  exit 1 unless $?.success?
+end

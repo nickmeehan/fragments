@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+text = (ARGV[0].nil? || ARGV[0] == "-" ? $stdin.read : File.read(ARGV[0])).dup.force_encoding("UTF-8").scrub
+subject = text.lines.map(&:chomp).reject { |l| l.start_with?("#") }.find { |l| !l.strip.empty? }.to_s
+types = %w[feat fix docs refactor test chore ci perf build revert]
+exit 0 if subject =~ /\A((#{types.join("|")})(\([a-z0-9._\/-]+\))?!?: \S|Merge |Revert "|(fixup|squash|amend)! )/
+warn "Not a Conventional Commit subject: \"#{subject}\""
+warn "Write <type>[(scope)][!]: <description>, imperative mood, one logical change. Types: #{types.join(", ")}."
+exit 1
