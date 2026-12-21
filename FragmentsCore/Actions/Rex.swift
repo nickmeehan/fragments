@@ -1,11 +1,12 @@
 import Foundation
 import FragmentsAction
 
-/// Starts a coding agent on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows the
-/// session, or resumes the conversation in a new one when the session is gone (reboot, closed). The session's name
-/// and the fragment's title follow each other, trashing the fragment closes the session, and the fragment's row says
-/// what the agent is doing, or what it's waiting on you for. The agent keeps its own settings (model, effort,
-/// permissions): this action only knows how to start it and resume it (`Agent`).
+/// Starts your coding agent on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows
+/// the session, or starts the thought again in a new one when the session is gone. The session's name and the
+/// fragment's title follow each other, trashing the fragment closes the session, and the fragment's row says what the
+/// agent is doing, or what it's waiting on you for. The action knows Rex, not the agent: the agent is a command you
+/// set, with its own settings (model, effort, permissions), and Rex hears where it stands and brings it back after a
+/// restart.
 @main
 struct Rex: LaunchAction, WatchesState {
     static let name = "Rex"
@@ -13,34 +14,35 @@ struct Rex: LaunchAction, WatchesState {
     static let icon = "terminal"
     static let appBundleID = "com.superlogical.rex"
 
+    /// What runs when you set no command: Claude Code.
+    static let defaultCommand = "claude"
+
     @Setting("Project folder", kind: .folder) var folder = "~"
-    @Setting("Agent", choices: Agent.allCases.map(\.rawValue)) var agent = Agent.claudeCode.rawValue
+    @Setting("Command", placeholder: Rex.defaultCommand) var command: String?
+    @Setting("Agents name their sessions") var naming = true
 
     /// The environment the action runs in, Fragments' own. `FRAGMENTS_REX` in it names a shell script to run in place
     /// of `rex`, so tests need neither Rex nor Claude. Tests hand theirs in here: a `setenv` while another test starts
     /// a process can make that start fail.
     var environment = ProcessInfo.processInfo.environment
 
-    /// The session is Rex's, found again by its id whatever it is called. The conversation is the agent's, its id
-    /// chosen here, so attach can resume it whatever happened to Rex.
+    /// The session is Rex's, found again by its id whatever it is called, and all the fragment keeps of it. What runs
+    /// in it is the agent's business.
     func start(_ fragment: Fragment) throws -> Session {
-        let conversation = UUID().uuidString.lowercased()
-        let id = try open(fragment, in: folder, running: chosen.start(fragment.text, conversation: conversation))
+        let id = try open(fragment, in: folder)
         _ = show(id)
-        return Session(id: id, folder: folder, resume: conversation)
+        return Session(id: id, folder: folder)
     }
 
-    /// Hands back the session it showed: the one found, or a new one resuming the conversation, so Fragments keeps
-    /// Rex's id for it.
+    /// Hands back the session it showed: the one found, or a new one that starts the thought again, so Fragments keeps
+    /// Rex's id for it. Rex brings a session back after a restart, so one is gone only when it was closed.
     func attach(_ fragment: Fragment, to session: Session) throws -> Session {
         let found = try running(fragment, in: session)
-        let id =
-            try found
-            ?? open(fragment, in: session.folder ?? folder, running: chosen.resume(session.conversation))
+        let id = try found ?? open(fragment, in: session.folder ?? folder)
         if let problem = show(id), found != nil {
             throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }
-        return Session(id: id, folder: session.folder, resume: session.conversation)
+        return Session(id: id, folder: session.folder)
     }
 
     /// Names the session after the new title. One that isn't running takes the title when attach opens it again.
@@ -49,9 +51,9 @@ struct Rex: LaunchAction, WatchesState {
         try name(id, after: fragment)
     }
 
-    /// Closes the session ↩ would show, Claude with it. The conversation stays on disk, so a fragment taken back out of
-    /// the Trash resumes it in a new session (attach). Killed, not quit: a quit Claude asks whether to keep a worktree
-    /// with work in it, and nobody is there to answer. A worktree is left as it was.
+    /// Closes the session ↩ would show, the agent with it. A fragment taken back out of the Trash starts again in a new
+    /// session (attach). Killed, not quit: an agent asked to quit can ask something back (Claude, whether to keep a
+    /// worktree with work in it), and nobody is there to answer.
     func end(_ fragment: Fragment, in session: Session) throws {
         guard let id = try running(fragment, in: session) else { return }
         let killed = try Rex.run(kill(sessionID: id))
@@ -72,10 +74,10 @@ struct Rex: LaunchAction, WatchesState {
         return titles
     }
 
-    /// Where Claude stands in each fragment's session, then each change Rex announces, until Rex's event stream ends.
-    /// Claude tells Rex (its program status); Rex tells everyone watching its events. The events start first, so a
-    /// change between the look and the watch isn't lost. Only the session's first block counts: Claude's, since the
-    /// session was started to run it. A session Rex doesn't know has nothing to report.
+    /// Where the agent stands in each fragment's session, then each change Rex announces, until Rex's event stream
+    /// ends. The agent tells Rex (its program status); Rex tells everyone watching its events. The events start first,
+    /// so a change between the look and the watch isn't lost. Only the session's first block counts: the agent's,
+    /// since the session was started to run it. A session Rex doesn't know has nothing to report.
     func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
         let events = try Rex.Lines(rex(["events", "--all", "--json"]))
         defer { events.stop() }
@@ -99,13 +101,12 @@ struct Rex: LaunchAction, WatchesState {
         throw Problem("Rex's event stream ended.\n" + events.last)
     }
 
-    /// The agent chosen in Settings; Claude Code when the one stored is no longer offered.
-    private var chosen: Agent { Agent(rawValue: agent) ?? .claudeCode }
-
-    /// Starts a session named after the fragment that runs `command` in `folder`; returns Rex's id for it. A title is
-    /// set by a rename, because `rex new` would read one that starts with a dash as a flag.
-    private func open(_ fragment: Fragment, in folder: String, running command: [String]) throws -> String {
-        let script = Rex.script(folder: folder, command: command, path: environment["PATH"])
+    /// Starts a session named after the fragment that runs your command on the thought in `folder`; returns Rex's id
+    /// for it. A title is set by a rename, because `rex new` would read one that starts with a dash as a flag.
+    private func open(_ fragment: Fragment, in folder: String) throws -> String {
+        if naming { setUpNaming() }
+        let script = Rex.script(
+            folder: folder, command: command ?? Rex.defaultCommand, thought: fragment.text, path: environment["PATH"])
         let created = try Rex.run(new(label: "frag-\(fragment.id)", folder: folder, script: script))
         guard created.status == 0 else { throw Problem("Rex couldn't start the session.\n" + created.output) }
         guard let id = Rex.sessionID(in: created.output) else {
@@ -115,8 +116,8 @@ struct Rex: LaunchAction, WatchesState {
         return id
     }
 
-    /// Rex's id for the session the conversation runs in: by the id Fragments kept, else by the fragment's name (a
-    /// session saved before Fragments kept Rex's id). Nil when none is running.
+    /// Rex's id for the fragment's session: by the id Fragments kept, else by the fragment's name (a session saved
+    /// before Fragments kept Rex's id, or one Rex gave a new id). Nil when none is running.
     private func running(_ fragment: Fragment, in session: Session) throws -> String? {
         for target in [session.rexID, fragment.title, "frag-\(fragment.id)"].compactMap({ $0 }) {
             let found = try Rex.run(rex(["session", "inspect", "--json", "--", target]))
@@ -130,6 +131,15 @@ struct Rex: LaunchAction, WatchesState {
         guard renamed.status == 0 else { throw Problem("Rex couldn't rename the session.\n" + renamed.output) }
     }
 
+    /// Has your agents name their Rex session after their task, by Rex's own setup, which knows each agent's
+    /// configuration so this action needn't. Once: not when Rex says it's done. The last rename wins, whether yours,
+    /// one in Rex or the agent's. Naming is a nicety, so a Rex that can't set it up still starts the session.
+    private func setUpNaming() {
+        let status = try? Rex.run(rex(["skill", "status", "--json"]))
+        if let status, status.status == 0, Rex.namesSessions(in: status.output) { return }
+        _ = try? Rex.run(rex(["skill", "setup", "--session-naming"]))
+    }
+
     /// Shows the session in the Rex app; nil when it did, else Rex's reason (no app connected, Remote Control off).
     private func show(_ id: String) -> String? {
         let clients = try? Rex.run(rex(["client", "list", "--json"]))
@@ -139,40 +149,17 @@ struct Rex: LaunchAction, WatchesState {
     }
 }
 
-extension Rex {
-    /// The agents the action can start, by the name Settings offers. Their two command lines are all the action knows
-    /// about them: anything else (model, effort, permissions) is the agent's own setting. Another agent is a case here.
-    enum Agent: String, CaseIterable {
-        case claudeCode = "Claude Code"
-
-        /// Starts the agent on the thought, in a conversation with id `conversation`. The thought goes after `--`, so
-        /// one that starts with a dash is a prompt, not an option.
-        func start(_ thought: String, conversation: String) -> [String] {
-            switch self {
-            case .claudeCode: ["claude", "--session-id", conversation, "--", thought]
-            }
-        }
-
-        /// Takes up the conversation again in a new session.
-        func resume(_ conversation: String) -> [String] {
-            switch self {
-            case .claudeCode: ["claude", "--resume", conversation]
-            }
-        }
-    }
-}
-
 extension Session {
-    /// Rex's id for the session; nil in one saved before `resume:`, whose id is Claude's.
-    fileprivate var rexID: String? { resume == nil ? nil : id }
-    /// Claude's conversation: `resume`, or the id itself in a session saved before `resume:`.
-    fileprivate var conversation: String { resume ?? id }
+    /// Rex's id for the session; nil in one saved before Fragments kept Rex's id, whose id was Claude's conversation.
+    /// A `resume:` that a session saved since then may hold is Claude's too, and no longer read.
+    fileprivate var rexID: String? { id.hasPrefix("session:") ? id : nil }
 }
 
 // MARK: The commands Rex runs, apart from the action so the tests can read them
 // Verified against Rex Beta 0.1.0 (1853) on 2026-11-09, the client listing against (1925) on 2026-11-10, the
 // inline script against (1925) on 2026-11-11, and the kill against (2042) on 2026-11-19. The block listing, program
-// status and event stream that `watch` reads haven't been run against Rex by `bin/check-rex` yet.
+// status and event stream that `watch` reads, and the skill status and setup that naming runs, haven't been run
+// against Rex by `bin/check-rex` yet.
 
 extension Rex {
     struct Problem: Error, CustomStringConvertible {
@@ -192,14 +179,16 @@ extension Rex {
         (environment["FRAGMENTS_REX"].map { ["/bin/sh", $0] } ?? ["rex"]) + arguments
     }
 
-    /// Runs `command` in `folder`, then drops into a login shell so the window survives. Rex's own PATH comes first,
-    /// as in any terminal it opens (nvm, asdf…); the one this action got from Fragments follows, so whatever found
-    /// `rex` here also finds `claude` there.
-    static func script(folder: String, command: [String], path: String?) -> String {
+    /// Runs your command on the thought in `folder`, then drops into a login shell so the window survives. The command
+    /// is yours, read by the shell as you wrote it (`claude --model opus`); the thought follows `--` as one argument,
+    /// exactly as typed, so one that starts with a dash is a prompt, not an option. Rex's own PATH comes first, as in
+    /// any terminal it opens (nvm, asdf…); the one this action got from Fragments follows, so whatever found `rex` here
+    /// also finds your agent there.
+    static func script(folder: String, command: String, thought: String, path: String?) -> String {
         """
         \(path.map { #"export PATH="$PATH":"# + $0.quoted } ?? "")
         cd \(folder.quoted) || exit 1
-        \(command.map(\.quoted).joined(separator: " "))
+        \(command) -- \(thought.quoted)
         exec "${SHELL:-/bin/zsh}" -l
         """
     }
@@ -225,6 +214,12 @@ extension Rex {
     /// on in Rex's settings; Rex says so when it is off.
     func select(sessionID: String, client: String? = nil) -> [String] {
         rex((client.map { ["-C", $0] } ?? []) + ["do", "session.select", "session_id=\(sessionID)"])
+    }
+
+    /// Whether `rex skill status --json` output says your agents already name their sessions. Output it can't read
+    /// says no, so setup runs again, which leaves what's set up as it was.
+    static func namesSessions(in output: String) -> Bool {
+        output.firstMatch(of: #/"session_naming"\s*:\s*true/#) != nil
     }
 
     /// The `session_id` in `rex new --json` or `rex session inspect --json` output. A regex, not a JSON parse, so

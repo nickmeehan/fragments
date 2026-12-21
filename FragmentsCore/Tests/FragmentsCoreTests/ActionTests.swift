@@ -478,9 +478,9 @@ private func bytes(_ parts: String...) -> Data {
     private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
 
     /// `alive` makes `session inspect` find the session; `select-fails` makes Rex refuse everything else (show, rename,
-    /// kill); `ls-fails` makes `session ls` fail. `session ls` prints the file `sessions`, `block ls -s S` the file
-    /// `blocks-S` (no file: no such session), `block call -s S -b B` the file `status-S-B`, and `events` the file
-    /// `events`.
+    /// kill, naming's setup); `ls-fails` makes `session ls` fail; `named` makes `skill status` say your agents name
+    /// their sessions. `session ls` prints the file `sessions`, `block ls -s S` the file `blocks-S` (no file: no such
+    /// session), `block call -s S -b B` the file `status-S-B`, and `events` the file `events`.
     private func rex(settings: [String: String] = [:], _ flags: String...) throws -> Rex {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for flag in flags { FileManager.default.createFile(atPath: folder.appending(path: flag).path, contents: nil) }
@@ -497,6 +497,7 @@ private func bytes(_ parts: String...) -> Data {
         "events --all") cat events 2>/dev/null ;;
         "client list") echo '{"clients": [{"client_id": "client:app", "info": {"kind": "app"},
             "connection_state": "connected"}]}' ;;
+        "skill status") [ -e named ] && echo '{"session_naming": true}' || echo '{"session_naming": false}' ;;
         *) if [ -e select-fails ]; then echo 'Turn on Remote Control'; exit 1; fi ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
@@ -506,65 +507,87 @@ private func bytes(_ parts: String...) -> Data {
         return rex
     }
 
-    /// Two settings: where the session runs, and which agent runs in it. The agent's own options are its own.
-    @Test func rexIsALaunchActionOnCommandShiftReturnThatStartsTheAgentYouChoose() {
+    /// Three settings: where the session runs, what runs in it, and whether agents name their sessions. The agent's
+    /// model, effort and permissions are its own settings.
+    @Test func rexIsALaunchActionOnCommandShiftReturnThatRunsYourCommand() {
         let manifest = ActionProgram.manifest(of: Rex.self, type: .launch)
         #expect(manifest.name == "Rex")
         #expect(manifest.chord == "cmd+shift+return")
         #expect(manifest.icon == "terminal")
         #expect(manifest.appBundleID == "com.superlogical.rex")
         #expect(manifest.startBringsAppForward == false)
-        #expect(manifest.settings.map(\.key) == ["folder", "agent"])
+        #expect(manifest.settings.map(\.key) == ["folder", "command", "naming"])
         #expect(manifest.settings[0].kind == .folder)
         #expect(manifest.settings[0].defaultValue == "~")
-        #expect(manifest.settings[1].kind == .choice)
-        #expect(manifest.settings[1].choices == ["Claude Code"])
-        #expect(manifest.settings[1].defaultValue == "Claude Code")
-        #expect(manifest.settings[1].optional == false)
+        #expect(manifest.settings[1].kind == .text)
+        #expect(manifest.settings[1].placeholder == "claude")
+        #expect(manifest.settings[1].optional)
+        #expect(manifest.settings[1].defaultValue == nil)
+        #expect(manifest.settings[2].kind == .toggle)
+        #expect(manifest.settings[2].defaultValue == "true")
     }
 
-    @Test func claudeCodeGetsTheThoughtAfterItsFlagsAndResumesByTheConversation() {
-        let thought = "--fix it's\nbroken"
-        let started = Rex.Agent.claudeCode.start(thought, conversation: "sid")
-        #expect(started == ["claude", "--session-id", "sid", "--", thought])
-        #expect(Rex.Agent.claudeCode.resume("sid") == ["claude", "--resume", "sid"])
-    }
-
-    /// An agent stored by a Fragments that offered it, and no longer offered: the session still starts.
-    @Test func anAgentNoLongerOfferedStartsClaudeCode() throws {
-        let session = try rex(settings: ["folder": folder.path, "agent": "Gone"]).start(sample)
-        let conversation = try #require(session.resume)
-        #expect(log.contains("'claude' '--session-id' '\(conversation)' '--' 'buy stamps'"))
-    }
-
-    @Test func theScriptRunsTheCommandInTheFolderThenKeepsAShell() {
+    /// Your command as you wrote it, flags and all; the thought after `--` as one argument, exactly as typed.
+    @Test func theScriptRunsYourCommandOnTheThoughtInTheFolderThenKeepsAShell() {
         let script = Rex.script(
-            folder: "/Code/it's here", command: ["claude", "--", "--fix it's\nbroken"], path: "/a b")
+            folder: "/Code/it's here", command: "claude --model opus", thought: "--fix it's\nbroken", path: "/a b")
         #expect(
             script == """
                 export PATH="$PATH":'/a b'
                 cd '/Code/it'\\''s here' || exit 1
-                'claude' '--' '--fix it'\\''s
+                claude --model opus -- '--fix it'\\''s
                 broken'
                 exec "${SHELL:-/bin/zsh}" -l
                 """)
     }
 
-    /// The session is Rex's; what resumes it is Claude's conversation, chosen here.
+    /// The session is Rex's, and all the fragment keeps. What runs in it is Claude Code unless you say otherwise.
     @Test func startOpensASessionNamedAfterTheFragmentAndShowsIt() throws {
-        let session = try rex(settings: ["folder": folder.path]).start(sample)
-        #expect(session.id == "session:new")
-        let conversation = try #require(session.resume)
-        #expect(UUID(uuidString: conversation) != nil)
-        #expect(session.folder == folder.path)
+        let session = try rex(settings: ["folder": folder.path], "named").start(sample)
+        #expect(session == Session(id: "session:new", folder: folder.path))
+        #expect(log.hasPrefix("skill status --json\nnew frag-20261111-090000-00ff --cwd \(folder.path) --shell zsh"))
+        #expect(log.contains("\nclaude -- 'buy stamps'\n"))
         let calls = log.split(separator: "\n")
-        #expect(calls.first?.hasPrefix("new frag-20261111-090000-00ff --cwd \(folder.path) --shell zsh") == true)
-        #expect(log.contains("'claude' '--session-id' '\(conversation)' '--' 'buy stamps'"))
         #expect(calls.suffix(2) == ["client list --json", "-C client:app do session.select session_id=session:new"])
     }
 
-    /// A fragment from before `resume:` kept Claude's id as its session: found by the name it was started under, and
-    /// handed back in the new shape.
+    /// Your command, read by the shell as you wrote it: another agent, or Claude Code with flags of its own.
+    @Test func startRunsTheCommandYouSet() throws {
+        try _ = rex(settings: ["folder": folder.path, "command": "codex --model o3"], "named").start(sample)
+        #expect(log.contains("\ncodex --model o3 -- 'buy stamps'\n"))
+        #expect(!log.contains("\nclaude "))
+    }
+
+    /// Rex's own setup has your agents name their sessions: run before a session starts while Rex says it isn't done.
+    @Test func startHasRexSetUpSessionNamingUntilItIsDone() throws {
+        try _ = rex(settings: ["folder": folder.path]).start(sample)
+        #expect(log.hasPrefix("skill status --json\nskill setup --session-naming\nnew frag-20261111-090000-00ff "))
+    }
+
+    /// Off, Rex isn't asked about naming at all.
+    @Test func withNamingOffRexIsNotAskedAboutIt() throws {
+        try _ = rex(settings: ["folder": folder.path, "naming": "false"]).start(sample)
+        #expect(log.hasPrefix("new frag-20261111-090000-00ff "))
+        #expect(!log.contains("skill"))
+    }
+
+    /// Naming is a nicety: a Rex that can't set it up still starts the session.
+    @Test func aRexThatCantSetUpNamingStillStartsTheSession() throws {
+        let session = try rex(settings: ["folder": folder.path], "select-fails").start(sample)
+        #expect(session.id == "session:new")
+        #expect(log.contains("skill setup --session-naming\nnew frag-20261111-090000-00ff "))
+    }
+
+    /// Done only when Rex says so; anything else, an older Rex's error included, runs the setup again.
+    @Test func namingIsDoneOnlyWhenRexSaysSo() {
+        #expect(Rex.namesSessions(in: #"{"agents": ["claude"], "session_naming": true}"#))
+        #expect(Rex.namesSessions(in: #"{"session_naming":true}"#))
+        #expect(!Rex.namesSessions(in: #"{"session_naming": false}"#))
+        #expect(!Rex.namesSessions(in: "error: unrecognized subcommand 'skill'"))
+    }
+
+    /// A fragment from before Fragments kept Rex's id kept Claude's conversation as its session: found by the name it
+    /// was started under, and handed back in the new shape.
     @Test func attachShowsTheSessionWhileItIsAlive() throws {
         let kept = try rex("alive").attach(sample, to: Session(id: "sid", folder: "/p"))
         #expect(
@@ -572,31 +595,32 @@ private func bytes(_ parts: String...) -> Data {
                 "session inspect --json -- frag-20261111-090000-00ff", "client list --json",
                 "-C client:app do session.select session_id=session:alive",
             ])
-        #expect(kept == Session(id: "session:alive", folder: "/p", resume: "sid"))
+        #expect(kept == Session(id: "session:alive", folder: "/p"))
     }
 
-    /// By Rex's id first, so a session renamed in Rex is still found.
+    /// By Rex's id first, so a session renamed in Rex is still found. A Claude conversation kept beside it, from when
+    /// this action resumed conversations itself, is left behind.
     @Test func attachFindsTheSessionByRexsIdWhateverItIsCalled() throws {
-        let session = Session(id: "session:started", resume: "sid")
-        try _ = rex("alive").attach(sample, to: session)
+        let kept = try rex("alive").attach(sample, to: Session(id: "session:started", resume: "sid"))
         #expect(log.hasPrefix("session inspect --json -- session:started\nclient list --json\n"))
+        #expect(kept == Session(id: "session:alive"))
     }
 
-    /// Gone (a reboot): a new session resumes the conversation, and its id is handed back to be kept.
-    @Test func attachResumesTheConversationWhenTheSessionIsGone() throws {
-        let kept = try rex().attach(sample, to: Session(id: "session:gone", folder: folder.path, resume: "sid"))
+    /// Gone (closed in Rex): a new session starts the thought again, and its id is handed back to be kept.
+    @Test func attachStartsTheThoughtAgainWhenTheSessionIsGone() throws {
+        let kept = try rex("named").attach(sample, to: Session(id: "session:gone", folder: folder.path))
         #expect(
             log.hasPrefix(
                 "session inspect --json -- session:gone\nsession inspect --json -- frag-20261111-090000-00ff\n"
-                    + "new frag-20261111-090000-00ff --cwd \(folder.path)"))
-        #expect(log.contains("'claude' '--resume' 'sid'"))
+                    + "skill status --json\nnew frag-20261111-090000-00ff --cwd \(folder.path)"))
+        #expect(log.contains("\nclaude -- 'buy stamps'\n"))
         #expect(log.hasSuffix("do session.select session_id=session:new\n"))
-        #expect(kept == Session(id: "session:new", folder: folder.path, resume: "sid"))
+        #expect(kept == Session(id: "session:new", folder: folder.path))
     }
 
     /// The session it opened is open whether or not Rex will show it, so the fragment keeps it.
     @Test func aSessionOpenedAgainIsKeptWhenRexWontShowIt() throws {
-        let kept = try rex("select-fails").attach(sample, to: Session(id: "session:gone", resume: "sid"))
+        let kept = try rex("select-fails").attach(sample, to: Session(id: "session:gone"))
         #expect(kept.id == "session:new")
     }
 
@@ -616,12 +640,12 @@ private func bytes(_ parts: String...) -> Data {
     @Test func retitleRenamesTheRunningSession() throws {
         var titled = sample
         titled.title = "Login bug"
-        try rex("alive").retitle(titled, in: Session(id: "session:started", resume: "sid"))
+        try rex("alive").retitle(titled, in: Session(id: "session:started"))
         #expect(
             log.split(separator: "\n") == [
                 "session inspect --json -- session:started", "session rename -- session:alive Login bug",
             ])
-        try rex("alive").retitle(sample, in: Session(id: "session:started", resume: "sid"))
+        try rex("alive").retitle(sample, in: Session(id: "session:started"))
         #expect(log.hasSuffix("session rename -- session:alive frag-20261111-090000-00ff\n"))
     }
 
@@ -629,34 +653,34 @@ private func bytes(_ parts: String...) -> Data {
     @Test func retitleLeavesASessionThatIsGone() throws {
         var titled = sample
         titled.title = "Login bug"
-        try rex().retitle(titled, in: Session(id: "session:gone", resume: "sid"))
+        try rex().retitle(titled, in: Session(id: "session:gone"))
         #expect(!log.contains("rename"))
         #expect(!log.contains("new "))
     }
 
     /// The session ↩ would show is the one that closes: found by Rex's id, killed by it.
     @Test func endClosesTheRunningSession() throws {
-        try rex("alive").end(sample, in: Session(id: "session:started", resume: "sid"))
+        try rex("alive").end(sample, in: Session(id: "session:started"))
         #expect(
             log.split(separator: "\n") == [
                 "session inspect --json -- session:started", "session kill -- session:alive",
             ])
     }
 
-    /// Nothing running (closed, a reboot): nothing to close, and nothing is opened to close it.
+    /// Nothing running (closed): nothing to close, and nothing is opened to close it.
     @Test func endLeavesASessionThatIsGone() throws {
-        try rex().end(sample, in: Session(id: "session:gone", resume: "sid"))
+        try rex().end(sample, in: Session(id: "session:gone"))
         #expect(!log.contains("kill"))
         #expect(!log.contains("new "))
     }
 
     @Test func endSaysWhyRexWouldNotClose() throws {
         let rex = try rex("alive", "select-fails")
-        #expect(throws: Rex.Problem.self) { try rex.end(sample, in: Session(id: "session:started", resume: "sid")) }
+        #expect(throws: Rex.Problem.self) { try rex.end(sample, in: Session(id: "session:started")) }
     }
 
     /// One `rex session ls` answers for every fragment. A name of its own is the title, `frag-<id>` is none, and a
-    /// session Rex doesn't list or a fragment from before `resume:` says nothing.
+    /// session Rex doesn't list or a fragment from before Fragments kept Rex's id says nothing.
     @Test func titlesAreTheNamesRexListsNow() throws {
         let rex = try rex()
         try """
@@ -670,10 +694,10 @@ private func bytes(_ parts: String...) -> Data {
             return fragment
         }
         let titles = try rex.titles(of: [
-            launched("x", Session(id: "session:a", resume: "s1")),
-            launched("20261111-090000-00ff", Session(id: "session:b", resume: "s2")),
-            launched("y", Session(id: "session:gone", resume: "s3")),
-            launched("z", Session(id: "session:a")),
+            launched("x", Session(id: "session:a")),
+            launched("20261111-090000-00ff", Session(id: "session:b")),
+            launched("y", Session(id: "session:gone")),
+            launched("z", Session(id: "sid")),
         ])
         #expect(titles == ["x": "Renamed in Rex", "20261111-090000-00ff": nil])
         #expect(log == "session ls --json\n")
@@ -760,8 +784,9 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Rex.change(in: "rex: lost the server") == nil)
     }
 
-    /// Where each session stands first, as one report, then each change to Claude's block as Rex announces it, until
-    /// Rex's event stream ends, which ends the watch with a reason. A session Rex doesn't know, or one saved before Rex's id was kept, has nothing to say.
+    /// Where each session stands first, as one report, then each change to the agent's block as Rex announces it,
+    /// until Rex's event stream ends, which ends the watch with a reason. A session Rex doesn't know, or one saved
+    /// before Rex's id was kept, has nothing to say.
     @Test func watchReportsEachSessionThenFollowsRexsEvents() throws {
         let rex = try rex()
         func launched(_ number: Int, _ session: Session) -> Fragment {
@@ -770,10 +795,10 @@ private func bytes(_ parts: String...) -> Data {
             fragment.session = session
             return fragment
         }
-        let a = launched(1, Session(id: "session:a", resume: "conversation-a"))
-        let b = launched(2, Session(id: "session:b", resume: "conversation-b"))
+        let a = launched(1, Session(id: "session:a"))
+        let b = launched(2, Session(id: "session:b"))
         let old = launched(3, Session(id: "conversation-old"))
-        let gone = launched(4, Session(id: "session:gone", resume: "conversation-gone"))
+        let gone = launched(4, Session(id: "session:gone"))
         func write(_ text: String, to name: String) throws {
             try text.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
         }
