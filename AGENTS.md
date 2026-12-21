@@ -11,7 +11,8 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   compile), `LoginShell` (how the app runs a program with the user's PATH), `KeyCombo`. Everything here runs under
   `swift test` in seconds. Put logic here first.
 - `FragmentsCore/Sources/FragmentsAction/` — what every action imports: `Fragment`, `Session`, the
-  `OpenAction`/`RunAction`/`LaunchAction` protocols and `DictationTool`, `@Setting`, the JSON both sides speak. Foundation only: the app
+  `OpenAction`/`RunAction`/`LaunchAction` protocols and `DictationTool`, `ReportsState`/`WatchesState` and the `Report`
+  a launch gives on where its fragment stands, `@Setting`, the JSON both sides speak. Foundation only: the app
   ships it as source and compiles it with the user's `swiftc`, so it must build on its own. Changing it changes a
   public interface (`Manifest.protocol`).
 - `FragmentsCore/Actions/*.swift` — the bundled actions, one file each (Cowork, which hands the thought to a Claude
@@ -24,9 +25,9 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
 - `Fragments/` — the app shell: hotkeys (Carbon), the floating panel, SwiftUI views, Settings,
   process execution. Thin; it maps events into Core and performs Core's Commands.
 - `FragmentsUITests/` — XCUITests that press real keys in the built app (`bin/ci --ui`).
-- `fixtures/` — the fragments and actions `bin/renders` draws: a note, a titled Rex launch, a Cowork hand-off, a long
+- `fixtures/` — the fragments and actions `bin/renders` draws: a note, two titled Rex launches, a Cowork hand-off, a long
   one; an action with a setting of each kind, and one that doesn't compile; a dictation tool; `releases.json`, GitHub's list of releases
-  for the update view.
+  for the update view; `rex`, a stand-in that says Claude waits on you in one Rex launch and works in the other.
 - `renders/` — what `bin/renders` says about its pictures, in Ruby (standard library only): each screen's answer
   against the base, which picture draws each branch of view code, the report.
 - `ci/` — what CI works out before it runs anything, in Ruby (standard library only): how the UI tests are split over
@@ -37,7 +38,7 @@ enforced by tooling (hooks, bin/ci); this file holds only what a machine can't c
   user's actions, compiled into `~/Library/Caches/Fragments/actions/`, and `~/.fragments/dictation/*.swift` their
   dictation tools, into `~/Library/Caches/Fragments/dictation/`. Preferences store only what you changed; `actions`
   and `dictation` hold your choices per action and per tool, as JSON. Override with `FRAGMENTS_DIR` (tests do),
-  `rex` with `FRAGMENTS_REX` (UI tests point it at a stand-in), `open` with `FRAGMENTS_OPEN` (Cowork's, and the
+  `rex` with `FRAGMENTS_REX` (UI tests and `bin/renders` point it at a stand-in), `open` with `FRAGMENTS_OPEN` (Cowork's, and the
   app's when it brings an action's app to the front; core and UI tests), and Claude's cache with
   `FRAGMENTS_CLAUDE_CACHE` (core tests). Only a Release build asks GitHub for a newer release;
   `FRAGMENTS_RELEASES` names a file of GitHub's releases JSON to read instead (renders).

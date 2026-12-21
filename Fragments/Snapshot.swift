@@ -68,8 +68,14 @@ private final class Tour {
         guard ProcessInfo.processInfo.environment["FRAGMENTS_DIR"] != nil else {
             throw Problem("no folder to rearrange: point FRAGMENTS_DIR at a copy of fixtures/, as bin/renders does")
         }
+        // A picture must come out the same every run, and a working dot pulses unless the Mac reduces motion.
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            throw Problem("a working dot would pulse in the pictures: turn on Reduce Motion, as CI's Macs have it")
+        }
         // The Actions views need the actions compiled; a first build takes a few seconds.
         try await actionsSettled()
+        // The list shows where each launched fragment stands once its action has said: Rex's stand-in, at once.
+        for _ in 0..<50 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
         for _ in 0..<50 where Updater.shared.available == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let update = Updater.shared.available else {
             throw Problem("no update to draw: point FRAGMENTS_RELEASES at a newer release, as bin/renders does")
@@ -241,6 +247,12 @@ private final class Tour {
             for fragment in older { try files.removeItem(at: model.store.url(for: fragment)) }
             model.showList()
         }
+
+        // A launch that says what it's working on: its words, then its dot.
+        let working = "20240101-090000-0a01"
+        try await step { model.adoptStates([working: Report(.working, because: "Reading the settings keys")]) }
+        try await picture("list-working-words")
+        try await step { model.adoptStates([working: Report(.working)]) }
     }
 
     private func actionsVariants() async throws {

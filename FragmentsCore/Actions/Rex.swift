@@ -3,9 +3,10 @@ import FragmentsAction
 
 /// Starts Claude Code on the thought in a Rex (Superlogical) session, and comes back to it: ↩ in the list shows the
 /// session, or resumes the conversation in a new one when the session is gone (reboot, closed). The session's name
-/// and the fragment's title follow each other, and trashing the fragment closes the session.
+/// and the fragment's title follow each other, trashing the fragment closes the session, and the fragment's row says
+/// what Claude is doing, or what it's waiting on you for.
 @main
-struct Rex: LaunchAction {
+struct Rex: LaunchAction, WatchesState {
     static let name = "Rex"
     static let chord: Chord = "cmd+shift+return"
     static let icon = "terminal"
@@ -72,6 +73,33 @@ struct Rex: LaunchAction {
         return titles
     }
 
+    /// Where Claude stands in each fragment's session, then each change Rex announces, until Rex's event stream ends.
+    /// Claude tells Rex (its program status); Rex tells everyone watching its events. The events start first, so a
+    /// change between the look and the watch isn't lost. Only the session's first block counts: Claude's, since the
+    /// session was started to run it. A session Rex doesn't know has nothing to report.
+    func watch(_ fragments: [Fragment], report: @escaping @Sendable ([Fragment.ID: Report?]) -> Void) throws {
+        let events = try Rex.Lines(rex(["events", "--all", "--json"]))
+        defer { events.stop() }
+        var agents: [String: (fragment: Fragment.ID, block: String)] = [:]
+        var now: [Fragment.ID: Report?] = [:]
+        for fragment in fragments {
+            guard let id = fragment.session?.rexID else { continue }
+            let listed = try Rex.run(rex(["block", "ls", "-s", id, "--json"]))
+            guard listed.status == 0, let block = Rex.firstBlock(in: listed.output) else { continue }
+            agents[id] = (fragment.id, block)
+            let status = try Rex.run(rex(["block", "call", "-s", id, "-b", block, "program_status"]))
+            if status.status == 0, let state = Rex.state(in: status.output) { now[fragment.id] = state }
+        }
+        report(now)
+        while let line = events.next() {
+            guard let change = Rex.change(in: line), let agent = agents[change.session],
+                change.block == nil || change.block == agent.block
+            else { continue }
+            report([agent.fragment: change.report])
+        }
+        throw Problem("Rex's event stream ended.\n" + events.last)
+    }
+
     /// Claude Code starting conversation `sessionID` with your settings as flags. The thought goes after `--`, so one
     /// that starts with a dash is a prompt, not an option.
     func claude(_ fragment: Fragment, sessionID: String) -> [String] {
@@ -128,7 +156,8 @@ extension Session {
 
 // MARK: The commands Rex runs, apart from the action so the tests can read them
 // Verified against Rex Beta 0.1.0 (1853) on 2026-11-09, the client listing against (1925) on 2026-11-10, the
-// inline script against (1925) on 2026-11-11, and the kill against (2042) on 2026-11-19.
+// inline script against (1925) on 2026-11-11, and the kill against (2042) on 2026-11-19. The block listing, program
+// status and event stream that `watch` reads haven't been run against Rex by `bin/check-rex` yet.
 
 extension Rex {
     struct Problem: Error, CustomStringConvertible {
@@ -200,6 +229,86 @@ extension Rex {
         return live?["client_id"] as? String
     }
 
+    /// The session's first block, from `rex block ls --json` output: the one it was started with.
+    static func firstBlock(in output: String) -> String? {
+        let blocks = json(in: output)?["blocks"] as? [[String: Any]] ?? []
+        return blocks.compactMap { $0["block_id"] as? String }.min()
+    }
+
+    /// Where the block's program stands, from `rex block call … program_status` output: its root record, the one with
+    /// no `id`. Its children (a sub-agent, a background shell) are the program's own business.
+    static func state(in output: String) -> Report? {
+        let records = json(in: output)?["records"] as? [[String: Any]] ?? []
+        return records.first(where: isRoot).flatMap(report)
+    }
+
+    /// One line of `rex events --all --json` that changes where a session's program stands: its session, the block
+    /// (nil when the whole session went), and the report, nil when there's no longer one.
+    struct Change: Equatable {
+        var session: String
+        var block: String?
+        var report: Report?
+    }
+
+    /// The change in one event line; nil for the rest (clients joining, windows, other blocks' output…). A block's
+    /// status comes wrapped twice: in `session_event`, then `block_event`.
+    static func change(in line: String) -> Change? {
+        guard let outer = json(in: line), let payload = outer["payload"] as? [String: Any],
+            let session = payload["session_id"] as? String
+        else { return nil }
+        switch outer["type"] as? String {
+        case "session_destroyed":
+            return Change(session: session, block: nil, report: nil)
+        case "session_event":
+            guard let event = payload["event"] as? [String: Any], let inner = event["payload"] as? [String: Any],
+                let block = inner["block_id"] as? String
+            else { return nil }
+            if event["type"] as? String == "block_closed" { return Change(session: session, block: block, report: nil) }
+            guard event["type"] as? String == "block_event", let status = inner["payload"] as? [String: Any] else {
+                return nil
+            }
+            switch inner["name"] as? String {
+            case "program_status_changed":
+                guard isRoot(status), let record = status["record"] as? [String: Any] else { return nil }
+                return Change(session: session, block: block, report: report(record))
+            case "program_status_removed":
+                guard (status["ids"] as? [String])?.contains("") == true else { return nil }
+                return Change(session: session, block: block, report: nil)
+            default:
+                return nil
+            }
+        default:
+            return nil
+        }
+    }
+
+    /// The program's own record, not one of its children's: no `id`, or an empty one.
+    private static func isRoot(_ record: [String: Any]) -> Bool {
+        (record["id"] as? String ?? "").isEmpty
+    }
+
+    /// A program status record as the row shows it: blocked and error need you, with Claude's words when it sent some.
+    /// Nil for a state Rex may add later.
+    static func report(_ record: [String: Any]) -> Report? {
+        let message = (record["msg"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        switch record["state"] as? String {
+        case "working": return Report(.working, because: message)
+        case "done": return Report(.done, because: message)
+        case "idle": return Report(.idle, because: message)
+        case "error": return Report(.needsYou, because: "failed" + (message.map { ": " + $0 } ?? ""))
+        case "blocked":
+            let asking: String? =
+                switch record["kind"] as? String {
+                case "permission": "asking permission"
+                case "question": "asking a question"
+                case "auth": "needs a login"
+                default: nil
+                }
+            return Report(.needsYou, because: message ?? asking)
+        default: return nil
+        }
+    }
+
     /// Every session's name by its id, from `rex session ls --json` output.
     static func labels(in output: String) -> [String: String] {
         let sessions = json(in: output)?["sessions"] as? [[String: Any]] ?? []
@@ -216,6 +325,50 @@ extension Rex {
             return nil
         }
         return try? JSONSerialization.jsonObject(with: Data(output[start...end].utf8)) as? [String: Any]
+    }
+
+    /// A program found on the PATH that runs until it's stopped, read a line at a time as it prints them, stdout and
+    /// stderr together.
+    final class Lines {
+        private let process = Process()
+        private let output: FileHandle
+        private var buffer = Data()
+        /// The last line read, for saying why it stopped.
+        private(set) var last = ""
+
+        init(_ argv: [String]) throws {
+            process.executableURL = URL(filePath: "/usr/bin/env")
+            process.arguments = argv
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            output = pipe.fileHandleForReading
+            try process.run()
+        }
+
+        /// The next line; nil once the program has ended and every line is read.
+        func next() -> String? {
+            while true {
+                if let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = String(decoding: buffer[..<newline], as: UTF8.self)
+                    buffer = Data(buffer[buffer.index(after: newline)...])
+                    last = line
+                    return line
+                }
+                let chunk = output.availableData
+                guard !chunk.isEmpty else {
+                    guard !buffer.isEmpty else { return nil }
+                    defer { buffer = Data() }
+                    last = String(decoding: buffer, as: UTF8.self)
+                    return last
+                }
+                buffer += chunk
+            }
+        }
+
+        func stop() {
+            if process.isRunning { process.terminate() }
+        }
     }
 
     /// Runs a program found on the PATH, with stdout and stderr together.

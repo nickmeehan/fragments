@@ -1,0 +1,14 @@
+# Rex as bin/renders draws it: Claude waits on a permission in one session and works in the other. It answers what
+# Rex's watch asks and starts nothing.
+case "$1 $2" in
+"block ls") echo '{"blocks": [{"block_id": "block:1"}]}' ;;
+"block call")
+  case "$4" in
+  session:01a1c000-0000-7000-8000-000000000004)
+    echo '{"records": [{"state": "blocked", "kind": "permission", "msg": "approve Bash: git push"}]}' ;;
+  session:01a1c000-0000-7000-8000-000000000001) echo '{"records": [{"state": "working"}]}' ;;
+  *) echo '{"records": []}' ;;
+  esac ;;
+"events --all") exec sleep 300 ;;  # nothing changes while the screens are drawn
+*) exit 1 ;;
+esac

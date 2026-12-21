@@ -26,7 +26,7 @@ public protocol RunAction: Action {
 
 /// Starts something to come back to. The chord calls `start`; ↩ on the fragment's row in the list calls `attach` with
 /// the session `start` returned, which Fragments keeps in the fragment's file; ⌘D, which trashes the fragment, calls
-/// `end`.
+/// `end`. Conform to `ReportsState` or `WatchesState` as well to show on each row where its session stands.
 public protocol LaunchAction: Action {
     static var appBundleID: String { get }
     static var startBringsAppForward: Bool { get }
@@ -128,9 +128,12 @@ extension LaunchAction {
     public static var icon: String { ActionType.launch.icon }
 
     public static func main() {
-        ActionProgram.main(Self.self, type: .launch, titles: ActionProgram.titles) { action, verb, fragment in
-            try ActionProgram.launch(action, verb, fragment)
-        }
+        ActionProgram.main(
+            Self.self, type: .launch,
+            launched: { action, verb, fragments, emit in
+                try ActionProgram.launched(action, verb, fragments, emit: emit)
+            },
+            perform: { action, verb, fragment in try ActionProgram.launch(action, verb, fragment) })
     }
 }
 

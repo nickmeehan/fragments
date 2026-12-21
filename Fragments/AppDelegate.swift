@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Prefs.register()
         Prefs.moveClaudeCodeSettingsToRex()
         registerHotKeys()
+        // So the list knows what needs you the first time it opens. Not in the renders tour, which empties the fragments
+        // folder on its way: a half-minute tick then would stop a watch, and a later picture would miss its report.
+        if !CommandLine.arguments.contains("--snapshot") { panel.startReporting() }
         ActionHost.shared.refresh()  // compile what changed now, so the first capture has its actions
         UNUserNotificationCenter.current().delegate = self
         Updater.shared.start()
@@ -24,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let i = arguments.firstIndex(of: "--snapshot"), i + 1 < arguments.count {
             Snapshot.run(into: URL(filePath: arguments[i + 1]), panel: panel)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ActionHost.shared.stopWatching()
     }
 
     /// Clicking the update notification opens the update view. Clicked after Fragments quit, it relaunches the app,

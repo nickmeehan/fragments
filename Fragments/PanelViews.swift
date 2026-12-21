@@ -96,6 +96,7 @@ struct ListView: View {
                             ForEach(Array(model.shown.enumerated()), id: \.element.id) { index, fragment in
                                 Row(
                                     fragment: fragment, icon: model.icon(for: fragment),
+                                    report: model.reports[fragment.id],
                                     jump: AppModel.jumpChords.indices.contains(index)
                                         ? AppModel.jumpChords[index].symbols : nil,
                                     selected: index == model.selection,
@@ -127,6 +128,8 @@ struct ListView: View {
 private struct Row: View {
     let fragment: Fragment
     let icon: String
+    /// What its action last said about where it stands; shown in place of its age.
+    let report: Report?
     /// The chord that opens this row, ⌘1…⌘9; nil past the ninth.
     let jump: String?
     let selected: Bool
@@ -159,13 +162,63 @@ private struct Row: View {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
             }
             Spacer()
-            Text(fragment.createdAt, format: .relative(presentation: .named))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let report, report.words != nil || report.sign != nil {
+                HStack(spacing: 5) {
+                    if let words = report.words {
+                        Text(words)
+                            .font(.caption)
+                            .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
+                            .lineLimit(1)
+                    }
+                    // Last, so every dot sits at the row's right edge, where a row without one ends its age.
+                    if let sign = report.sign { Dot(sign: sign) }
+                }
+                .frame(maxWidth: 260, alignment: .trailing)
+            } else {
+                Text(fragment.createdAt, format: .relative(presentation: .named))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(8)
         .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("row")
     }
+}
+
+/// The dot at a row's right edge: orange when its launch needs you, green and pulsing while it works. Every dot a row
+/// shows is this one, so a new kind of dot is a new `Report.Sign` here, and lands where the others do.
+private struct Dot: View {
+    let sign: Report.Sign
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "circle.fill")
+            .font(.system(size: 7))
+            .foregroundStyle(color)
+            .symbolEffect(.pulse.wholeSymbol, options: .repeating, isActive: pulses)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("sign")
+    }
+
+    private var color: Color {
+        switch sign {
+        case .needsYou: .orange
+        case .working: .green
+        }
+    }
+
+    private var label: String {
+        switch sign {
+        case .needsYou: "Needs you"
+        case .working: "Working"
+        }
+    }
+
+    /// A working dot pulses, unless you asked your Mac to reduce motion. The renders tour draws with Reduce Motion on,
+    /// so no picture catches a pulse halfway.
+    private var pulses: Bool { sign == .working && !reduceMotion }
 }
 
 private struct Editor: View {
