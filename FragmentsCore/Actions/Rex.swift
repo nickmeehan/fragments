@@ -8,29 +8,27 @@ struct Rex: LaunchAction, WatchesState {
     static let icon = "terminal"
     static let appBundleID = "com.superlogical.rex"
 
+    static let defaultCommand = "claude"
+
     @Setting("Project folder", kind: .folder) var folder = "~"
-    @Setting("Model", placeholder: "default") var model: String?
-    @Setting("Effort", choices: ["low", "medium", "high", "xhigh", "max"]) var effort: String?
-    @Setting("Permission mode", placeholder: "default") var permissionMode: String?
+    @Setting("Command", placeholder: Rex.defaultCommand) var command: String?
+    @Setting("Agents name their sessions") var naming = true
 
     var environment = ProcessInfo.processInfo.environment
 
     func start(_ fragment: Fragment) throws -> Session {
-        let conversation = UUID().uuidString.lowercased()
-        let id = try open(fragment, in: folder, running: claude(fragment, sessionID: conversation))
+        let id = try open(fragment, in: folder)
         _ = show(id)
-        return Session(id: id, folder: folder, resume: conversation)
+        return Session(id: id, folder: folder)
     }
 
     func attach(_ fragment: Fragment, to session: Session) throws -> Session {
         let found = try running(fragment, in: session)
-        let id =
-            try found
-            ?? open(fragment, in: session.folder ?? folder, running: ["claude", "--resume", session.conversation])
+        let id = try found ?? open(fragment, in: session.folder ?? folder)
         if let problem = show(id), found != nil {
             throw Problem("The session is running in Rex, but Rex couldn't show it.\n" + problem)
         }
-        return Session(id: id, folder: session.folder, resume: session.conversation)
+        return Session(id: id, folder: session.folder)
     }
 
     func retitle(_ fragment: Fragment, in session: Session) throws {
@@ -79,16 +77,10 @@ struct Rex: LaunchAction, WatchesState {
         throw Problem("Rex's event stream ended.\n" + events.last)
     }
 
-    func claude(_ fragment: Fragment, sessionID: String) -> [String] {
-        var claude = ["claude", "--session-id", sessionID]
-        if let model { claude += ["--model", model] }
-        if let effort { claude += ["--effort", effort] }
-        if let permissionMode { claude += ["--permission-mode", permissionMode] }
-        return claude + ["--", fragment.text]
-    }
-
-    private func open(_ fragment: Fragment, in folder: String, running command: [String]) throws -> String {
-        let script = Rex.script(folder: folder, command: command, path: environment["PATH"])
+    private func open(_ fragment: Fragment, in folder: String) throws -> String {
+        if naming { setUpNaming() }
+        let script = Rex.script(
+            folder: folder, command: command ?? Rex.defaultCommand, thought: fragment.text, path: environment["PATH"])
         let created = try Rex.run(new(label: Rex.untitledLabel(for: fragment), folder: folder, script: script))
         guard created.status == 0 else { throw Problem("Rex couldn't start the session.\n" + created.output) }
         guard let id = Rex.sessionID(in: created.output) else {
@@ -111,6 +103,12 @@ struct Rex: LaunchAction, WatchesState {
         guard renamed.status == 0 else { throw Problem("Rex couldn't rename the session.\n" + renamed.output) }
     }
 
+    private func setUpNaming() {
+        let status = try? Rex.run(rex(["skill", "status", "--json"]))
+        if let status, status.status == 0, Rex.namesSessions(in: status.output) { return }
+        _ = try? Rex.run(rex(["skill", "setup", "--session-naming"]))
+    }
+
     private func show(_ id: String) -> String? {
         let clients = try? Rex.run(rex(["client", "list", "--json"]))
         let client = clients.flatMap { Rex.appClientID(in: $0.output) }
@@ -120,8 +118,7 @@ struct Rex: LaunchAction, WatchesState {
 }
 
 extension Session {
-    fileprivate var rexID: String? { resume == nil ? nil : id }
-    fileprivate var conversation: String { resume ?? id }
+    fileprivate var rexID: String? { id.hasPrefix("session:") ? id : nil }
 }
 
 extension Rex {
@@ -142,11 +139,11 @@ extension Rex {
         (environment["FRAGMENTS_REX"].map { ["/bin/sh", $0] } ?? ["rex"]) + arguments
     }
 
-    static func script(folder: String, command: [String], path: String?) -> String {
+    static func script(folder: String, command: String, thought: String, path: String?) -> String {
         """
         \(path.map { #"export PATH="$PATH":"# + $0.quoted } ?? "")
         cd \(folder.quoted) || exit 1
-        \(command.map(\.quoted).joined(separator: " "))
+        \(command) -- \(thought.quoted)
         exec "${SHELL:-/bin/zsh}" -l
         """
     }
@@ -165,6 +162,10 @@ extension Rex {
 
     func select(sessionID: String, client: String? = nil) -> [String] {
         rex((client.map { ["-C", $0] } ?? []) + ["do", "session.select", "session_id=\(sessionID)"])
+    }
+
+    static func namesSessions(in output: String) -> Bool {
+        output.firstMatch(of: #/"session_naming"\s*:\s*true/#) != nil
     }
 
     static func sessionID(in output: String) -> String? {

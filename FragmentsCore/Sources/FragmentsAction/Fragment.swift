@@ -7,7 +7,7 @@ public struct Session: Codable, Equatable, Sendable {
     public var id: String
     /// Where it runs, when that means anything.
     public var folder: String?
-    /// What brings it back once `id` is gone, when that is something else. For Rex, Claude's conversation id.
+    /// What brings it back once `id` is gone, when that is something else.
     public var resume: String?
 
     public init(id: String, folder: String? = nil, resume: String? = nil) {

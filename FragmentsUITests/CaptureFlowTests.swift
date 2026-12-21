@@ -168,6 +168,7 @@ final class CaptureFlowTests: XCTestCase {
             "connection_state": "connected"}]}' ;;
         "block ls") echo '{"blocks": [{"block_id": "block:1"}]}' ;;
         "block call") echo '{"records": []}' ;;
+        "skill status") echo '{"session_naming": false}' ;;
         "events --all") echo '\(blocked)'; sleep 30 ;;
         esac
         """.write(to: fake, atomically: true, encoding: .utf8)
@@ -183,7 +184,7 @@ final class CaptureFlowTests: XCTestCase {
     func testRexStartsASessionAndComesBackToIt() throws {
         try addFakeRex()
         try addFakeOpen()
-        var app = launch(defaults: ["projectFolder": folder.path, "effort": "high"])
+        var app = launch(defaults: ["projectFolder": folder.path])
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("say hello")
@@ -198,11 +199,11 @@ final class CaptureFlowTests: XCTestCase {
         let contents = try String(contentsOf: folder.appending(path: file), encoding: .utf8)
         XCTAssertTrue(contents.contains("action: rex"))
         XCTAssertTrue(contents.contains("session: session:new\n"), "Rex's session in \(contents)")
-        let resume = contents.split(separator: "\n").first { $0.hasPrefix("resume: ") }?.dropFirst(8)
-        XCTAssertNotNil(resume.flatMap { UUID(uuidString: String($0)) }, "Claude's conversation in \(contents)")
+        XCTAssertFalse(contents.contains("resume: "), "nothing of Claude's in \(contents)")
         let log = try String(contentsOf: folder.appending(path: "rex.log"), encoding: .utf8)
-        XCTAssertTrue(log.hasPrefix("new frag-\(file.dropLast(3)) --cwd \(folder.path) "), log)
-        XCTAssertTrue(log.contains("'--effort' 'high' '--' 'say hello'"), log)
+        let named = "skill status --json\nskill setup --session-naming\n"
+        XCTAssertTrue(log.hasPrefix(named + "new frag-\(file.dropLast(3)) --cwd \(folder.path) "), log)
+        XCTAssertTrue(log.contains("\nclaude -- 'say hello'\n"), log)
         XCTAssertTrue(log.hasSuffix("-C c1 do session.select session_id=session:new\n"), log)
 
         app = launchList(listing: "Rex")
@@ -258,7 +259,7 @@ final class CaptureFlowTests: XCTestCase {
         var statuses = ""
         for (index, (text, record)) in launches.enumerated() {
             let id = "20260101-00000\(index + 1)-0000"
-            let session = "session: session:\(index + 1)\nresume: 00000000-0000-4000-8000-00000000000\(index + 1)"
+            let session = "session: session:\(index + 1)"
             try "---\nid: \(id)\naction: rex\n\(session)\n---\n\n\(text)\n"
                 .write(to: folder.appending(path: "\(id).md"), atomically: true, encoding: .utf8)
             statuses += "session:\(index + 1)) echo '{\"records\": [\(record)]}' ;;\n"

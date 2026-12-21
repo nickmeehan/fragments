@@ -71,9 +71,7 @@ enum Prefs {
         }
     }
 
-    private static let rexSettingByClaudeCodeKey = [
-        "projectFolder": "folder", "model": "model", "effort": "effort", "permissionMode": "permissionMode",
-    ]
+    private static let rexSettingByClaudeCodeKey = ["projectFolder": "folder"]
 
     @MainActor static func moveClaudeCodeSettingsToRex() {
         for (old, setting) in rexSettingByClaudeCodeKey {
