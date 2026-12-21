@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "yaml"
 
 class SourcesTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
@@ -50,6 +51,49 @@ class SourcesTest < Minitest::Test
     imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
     assert_equal ["Foundation"], imports.flatten.uniq,
                  "the app ships FragmentsAction as source and compiles it with the user's swiftc, so it builds alone"
+  end
+
+  def swift_in(*folders)
+    folders.flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }.sort
+  end
+
+  def test_core_decides_and_imports_nothing_that_draws_or_presses_keys
+    sources = swift_in("FragmentsCore/Sources/FragmentsCore", "FragmentsCore/Actions", "FragmentsCore/Dictation")
+    imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
+    assert_empty imports.flatten.uniq - %w[Foundation Observation FragmentsAction],
+                 "Core runs under swift test without a window: return an AppModel.Command and let the app perform it"
+  end
+
+  def test_only_the_shell_starts_a_process
+    starting = app_sources_matching(/\bProcess\(\)/).reject { |found| found.start_with?("Fragments/Shell.swift:") }
+    assert_empty starting, "start it with Shell.run, which gives it the user's login-shell PATH"
+  end
+
+  def test_nothing_opts_out_of_strict_concurrency
+    opting_out = swift_in("Fragments", "FragmentsCore", "FragmentsUITests").select do |path|
+      File.read(path, encoding: "UTF-8").match?(/@unchecked\b|nonisolated\(unsafe\)/)
+    end
+    assert_empty opting_out.map { |path| path.delete_prefix("#{ROOT}/") },
+                 "a value crossed an isolation boundary: make it Sendable, or keep the work on the main actor"
+  end
+
+  def test_fragments_depends_on_nothing_beyond_apple_s_frameworks
+    refute_match(/\.package\(/, read("FragmentsCore/Package.swift"), "every dependency is an upgrade burden")
+    packages = YAML.safe_load(read("project.yml")).fetch("packages")
+    assert_equal({ "FragmentsCore" => { "path" => "FragmentsCore" } }, packages,
+                 "every dependency is an upgrade burden")
+  end
+
+  def test_the_ui_tests_launch_the_app_one_way_away_from_the_user_s_data
+    launching = swift_in("FragmentsUITests").select do |path|
+      File.read(path, encoding: "UTF-8").include?("XCUIApplication()")
+    end
+    assert_equal 1, launching.size, "launch the app where the other tests do, so it gets the same environment"
+    setup = File.read(launching.first, encoding: "UTF-8")
+    %w[FRAGMENTS_DIR FRAGMENTS_NO_DICTATION FRAGMENTS_CHOICES_IN_MEMORY FRAGMENTS_REX FRAGMENTS_OPEN].each do |variable|
+      assert_includes setup, "launchEnvironment[\"#{variable}\"]",
+                      "without #{variable} a UI test reaches the user's fragments, preferences, dictation, Rex or apps"
+    end
   end
 
   def test_nothing_reads_keys_in_a_way_that_needs_a_privacy_grant
