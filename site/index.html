@@ -16,13 +16,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
 <style>
-/* Fragments landing: one washi page, sections stacked full width and divided by mizu hairlines. Tokens from the Fragments design system. */
 :root {
   --wall: #e6e7e4;
-  --ground: #f4f5f3;   /* washi */
-  --ink: #17181a;      /* sumi */
-  --hint: #6b6e71;     /* usuzumi */
-  --hairline: #dee0df; /* mizu */
+  --ground: #f4f5f3;
+  --ink: #17181a;
+  --hint: #6b6e71;
+  --hairline: #dee0df;
   --frame: #cfd1cf;
   --shu: #c8372d;
   --kin: #b38d3e;
@@ -55,9 +54,7 @@ a { color: inherit; }
 .mk-d { display: var(--show-d); }
 .sys { font-family: var(--sys); }
 
-/* ---------- board chrome ---------- */
 
-/* ---------- the mocked site (all under .m) ---------- */
 .m { padding: 52px 72px 60px; color: var(--ink); font-family: var(--brand); display: grid; gap: 28px; }
 .m p { margin: 0; }
 .m > *, .stack > * { min-width: 0; max-width: 100%; }
@@ -78,14 +75,12 @@ a { color: inherit; }
 .m code, .m pre { font-family: var(--mono); font-size: 13px; }
 .m .stack { display: grid; gap: 14px; justify-items: start; }
 
-/* The one action: a single element. The dot is painted into reserved padding and the underline sits under the words only, so the dot can't land on the D. */
 .dl { display: inline-block; padding-left: 23px; background: radial-gradient(circle at 4.5px 50%, var(--shu) 4.25px, transparent 4.75px) no-repeat; font-family: var(--brand); font-size: 15px; font-weight: 500; letter-spacing: .05em; color: var(--ink); text-decoration: underline; text-decoration-color: var(--hairline); text-decoration-thickness: 1px; text-underline-offset: 7px; line-height: 1.6; white-space: nowrap; }
 .dl:hover, .dl:focus-visible { text-decoration-color: var(--ink); }
 .dl:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
 
 .kc { font-family: var(--sys); display: inline-flex; align-items: center; justify-content: center; min-width: 1.95em; height: 1.95em; padding: 0 .5em; border: 1px solid var(--hairline); border-bottom-width: 2px; border-radius: 5px; font-size: 14px; line-height: 1; background: var(--ground); color: var(--ink); white-space: nowrap; }
 
-/* Panel: the shipped capture panel, drawn to the brand's App tokens. */
 .pn { width: 100%; max-width: 560px; aspect-ratio: 680 / 400; background: var(--panel); color: var(--panel-ink); border-radius: 14px; box-shadow: 0 1px 0 var(--panel-line), 0 18px 48px -18px rgba(0,0,0,.28); display: flex; flex-direction: column; padding: 18px 20px 13px; font-family: var(--sys); }
 .pn-text { flex: 1; font-family: var(--rounded); font-weight: 300; font-size: 19px; line-height: 1.35; }
 .caret { display: inline-block; width: 2px; height: 1.1em; vertical-align: -0.18em; margin-left: 1px; background: var(--caret); animation: blink 1.1s steps(1) infinite; }
@@ -96,26 +91,23 @@ a { color: inherit; }
 .pn.small .pn-text { font-size: 15px; }
 .pn.small .pn-foot { font-size: 11px; gap: 3px 10px; }
 
-/* Rotator */
 .rot { display: inline-grid; vertical-align: bottom; overflow: hidden; }
 .rot > span { grid-area: 1 / 1; transition: transform .55s cubic-bezier(.2,.7,.2,1), opacity .55s; transform: translateY(105%); opacity: 0; white-space: nowrap; }
 .rot > span.on { transform: none; opacity: 1; }
 .rot > span.out { transform: translateY(-105%); opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .rot > span { transition: none; } .caret { animation: none; } }
 
-/* Two-column helpers */
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
 .split > * { min-width: 0; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
 .grid3 > *, .grid2 > * { min-width: 0; }
 
-/* Section-specific mock pieces */
 .ba { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr; gap: 0 24px; font-size: 15px; }
 .ba > div { padding: 14px 0; border-top: 1px solid var(--hairline); min-width: 0; }
 .ba .hd { font-size: 12px; letter-spacing: .1em; color: var(--hint); border-top: none; padding-bottom: 4px; }
 .ba .old { color: var(--hint); line-height: 1.6; }
 .ba .new { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.step { display: grid; gap: 12px; align-content: start; grid-row: span 3; grid-template-rows: subgrid; } /* steps share rows, so numbers, text and panels line up across columns */
+.step { display: grid; gap: 12px; align-content: start; grid-row: span 3; grid-template-rows: subgrid; }
 .step .n { font-family: var(--sys); font-size: 13px; color: var(--hint); }
 .pn-foot span { border-radius: 4px; transition: background-color .2s, box-shadow .2s, color .2s; }
 @container (max-width: 640px) { .dests { grid-template-columns: 1fr 1fr; } }
@@ -147,11 +139,8 @@ a { color: inherit; }
   .alert { width: 100%; max-width: 260px; }
 }
 
-/* ---------- the 1A list editor ---------- */
 .rot-l > span { white-space: normal; }
 
-/* ---------- round 2: routing and the why ---------- */
-/* ---------- IA, pushback, mosaic ---------- */
 body { background: var(--ground); }
 body::before { background: var(--ground); }
 .page { container-type: inline-size; max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
