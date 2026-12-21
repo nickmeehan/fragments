@@ -7,24 +7,11 @@ require_relative "coverage"
 require_relative "variants"
 
 module Renders
-  # What one run of bin/renders has to say, written into the renders folder beside head/ and base/:
-  #
-  #   renders.json   every screen with its answer and where its pictures are, every gap, every variant
-  #   summary.md     the lists, for the PR comment
-  #   variants.md    the variant map
-  #   report/        report.md and the pictures it shows, for the pull request artifact (only against a base)
-  #
-  # The run is complete when the tour finished and its pictures drew every branch of view code. When it isn't, the
-  # report still says everything it can, and says first that "no change" can't be trusted.
   class Report
-    # A pull request artifact takes this many pictures. Past it, the report names the file instead.
-    PICTURES = 50
+    PICTURES_PER_ARTIFACT = 50
 
-    # `error` is why the run can't be trusted at all, as a sentence; nil when the tour finished and was counted.
     attr_reader :screens, :coverage, :error
 
-    # `directory` is the renders folder; `root`, the checkout the app was built from; `against`, what base/ was
-    # drawn from, if anything.
     def initialize(directory, root:, against: nil)
       @directory = directory
       @against = against
@@ -39,8 +26,6 @@ module Renders
       @error = stopped("head", "The tour stopped early, so screens after that point have no picture") ||
                stopped("base", "The base's tour stopped early, so screens after that point only look new")
       @error ||= "No counters were saved, so nothing says what the pictures drew." unless coverage
-      # A checkout the counters don't name (built somewhere else, or reached through a link) would match nothing
-      # and pass with nothing checked.
       @error ||= "The counters name no view code under #{root}." if coverage && coverage.regions.empty?
     end
 
@@ -73,7 +58,6 @@ module Renders
       }
     end
 
-    # The lists, short enough for a PR comment: every screen named under its answer.
     def summary
       lines = ["**#{heading}**: #{tally}", ""]
       if @against
@@ -88,7 +72,6 @@ module Renders
       lines.join("\n") + "\n"
     end
 
-    # The report a person reads on the PR: every screen's picture under its answer.
     def markdown(pictures)
       lines = ["# #{heading}", "", "**#{tally}**", ""]
       lines.concat([*warning.map { |line| "> #{line}".rstrip }, ""]) unless complete?
@@ -101,8 +84,6 @@ module Renders
       lines.join("\n")
     end
 
-    # What a failing run prints: each gap as `file:line: code`, and with `annotations`, in the form GitHub Actions
-    # turns into a note on that line of the PR's diff.
     def complaints(annotations: false)
       lines = [error].compact
       gaps.each do |gap|
@@ -117,7 +98,6 @@ module Renders
 
     private
 
-    # What a tour that failed left in its folder, said as `saying`; nil when it finished.
     def stopped(side, saying)
       log = File.join(@directory, side, "error.txt")
       "#{saying}: #{File.read(log, encoding: "UTF-8").strip}" if File.exist?(log)
@@ -143,7 +123,6 @@ module Renders
       screens.empty? ? "none" : screens.map { |screen| "`#{screen.name}`" }.join(" ")
     end
 
-    # Why the lists above can't be taken as the whole truth, as the lines of a GitHub alert.
     def warning
       lines = ["[!WARNING]", "**“No change” is incomplete.**"]
       lines << error if error
@@ -176,8 +155,6 @@ module Renders
       picture ? "![#{alt}](#{picture})" : "No room for the picture here: `#{path}` in the `renders` workflow artifact."
     end
 
-    # report/: report.md and a copy of each picture it shows, under names that differ, since that is all an
-    # attachment keeps. Pictures go to the screens a reader needs first.
     def write_report
       folder = File.join(@directory, "report")
       FileUtils.rm_rf(folder)
@@ -185,7 +162,7 @@ module Renders
       pictures = {}
       Screens::ANSWERS.flat_map { |answer| answered(answer) }.each do |screen|
         wanted = { base: screen.answer == "no change" ? nil : screen.base, head: screen.head }.compact
-        next if pictures.size + wanted.size > PICTURES
+        next if pictures.size + wanted.size > PICTURES_PER_ARTIFACT
 
         wanted.each do |side, path|
           pictures[[screen.name, side]] = side == :base ? "#{screen.name}.before.png" : "#{screen.name}.png"

@@ -31,39 +31,36 @@ class CoverageTest < Minitest::Test
     }
   SWIFT
 
-  # The byte column where `text` starts on a line of the fixture, or the one just past its end.
-  def column(line, text, edge = :start)
+  def byte_column(line, text, edge = :start)
     row = SOURCE.lines.fetch(line - 1)
     row[0, row.index(text)].bytesize + (edge == :end ? text.bytesize : 0) + 1
   end
 
-  # One region as llvm-cov exports it.
   def region(count, from, to)
     [*from, *to, count, 0, 0, 0]
   end
 
   def within(count, line, text)
-    region(count, [line, column(line, text)], [line, column(line, text, :end)])
+    region(count, [line, byte_column(line, text)], [line, byte_column(line, text, :end)])
   end
 
-  # The counters at one moment: how often each of the fixture's regions has run.
   def export(folder, name, counts)
     count = ->(key) { counts.fetch(key, 0) }
+    after_the_if_counted_twice = region(count.call(:rows) * 2, [7, byte_column(7, "}", :end)], [9, byte_column(9, "}")])
     body = [
-      region(count.call(:body), [2, column(2, "{")], [9, column(9, "}", :end)]),
+      region(count.call(:body), [2, byte_column(2, "{")], [9, byte_column(9, "}", :end)]),
       within(count.call(:body), 3, "model.isEmpty"),
-      region(count.call(:empty), [3, column(3, "{")], [5, column(5, "}", :end)]),
-      region(count.call(:rows), [5, column(5, "{")], [7, column(7, "}", :end)]),
-      # What the compiler puts after an `if` in a view builder, counting twice what the block did.
-      region(count.call(:rows) * 2, [7, column(7, "}", :end)], [9, column(9, "}")]),
+      region(count.call(:empty), [3, byte_column(3, "{")], [5, byte_column(5, "}", :end)]),
+      region(count.call(:rows), [5, byte_column(5, "{")], [7, byte_column(7, "}", :end)]),
+      after_the_if_counted_twice,
       within(count.call(:pinned), 6, "\"⌘1\""),
       within(count.call(:plain), 6, "\"plain\""),
     ]
     footer = [
-      region(count.call(:footer), [11, column(11, "{")], [14, column(14, "}", :end)]),
+      region(count.call(:footer), [11, byte_column(11, "{")], [14, byte_column(14, "}", :end)]),
       within(count.call(:footer), 12, "model.isTitling"),
       within(count.call(:titling), 12, "{ return [\"save\"] }"),
-      region(count.call(:open), [12, column(12, "}", :end)], [14, column(14, "}")]),
+      region(count.call(:open), [12, byte_column(12, "}", :end)], [14, byte_column(14, "}")]),
     ]
     functions = [
       { "name" => "App.ListView.body.getter : some", "regions" => body },
@@ -71,7 +68,7 @@ class CoverageTest < Minitest::Test
         "regions" => [within(count.call(:tap), 8, "{ go() }")] },
       { "name" => "App.ListView.footer.getter : [Swift.String]", "regions" => footer },
       { "name" => "App.Scenes.body.getter : some",
-        "regions" => [region(count.call(:scenes), [18, column(18, "{")], [20, column(20, "}", :end)])] },
+        "regions" => [region(count.call(:scenes), [18, byte_column(18, "{")], [20, byte_column(20, "}", :end)])] },
       { "name" => "closure #1 () -> App.ListView in App.Scenes.body.getter : some",
         "regions" => [within(count.call(:settings), 19, "{ ListView() }")] },
     ]
@@ -120,15 +117,24 @@ class CoverageTest < Minitest::Test
     end
   end
 
+  def test_a_branch_inside_an_undrawn_branch_is_the_same_gap
+    in_folder do |folder|
+      launch = { scenes: 1, settings: 1 }
+      list = launch.merge(body: 1, empty: 1, footer: 1, open: 1)
+      coverage = coverage(folder, [export(folder, "000-launch", launch), export(folder, "001-list", list)], ["list"])
+      assert_equal ["} else {", "if model.isTitling { return [\"save\"] }"], codes(coverage.gaps)
+    end
+  end
+
   def test_handlers_conditions_and_the_code_after_a_block_that_stays_are_no_variants
     in_folder do |folder|
       launch = { scenes: 1, settings: 1 }
       all = launch.merge(body: 1, empty: 1, rows: 1, pinned: 1, plain: 1, tap: 0, footer: 1, titling: 1, open: 1)
       coverage = coverage(folder, [export(folder, "000-launch", launch), export(folder, "001-list", all)], ["list"])
-      assert_empty coverage.gaps # the button's closure never ran, and it draws nothing
+      assert_empty coverage.gaps, "the button's closure never ran, and it draws nothing"
       refute_includes codes(coverage.regions), "model.isEmpty"
-      refute(coverage.regions.any? { |region| region.line == 7 }) # after the `if` in the view builder
-      assert_includes codes(coverage.regions), "return [\"open\"]" # after a block that returns: the other branch
+      refute(coverage.regions.any? { |region| region.line == 7 }, "the code after the `if` in the view builder")
+      assert_includes codes(coverage.regions), "return [\"open\"]", "after a block that returns: the other branch"
     end
   end
 
@@ -172,7 +178,7 @@ class CoverageTest < Minitest::Test
       assert_includes map, "    - 6: `\"plain\"` — `list`\n"
       assert_includes map, "## Scenes\n\n`Fragments/Views.swift`\n\n"
       assert_includes map, "- 18: `var body: some Scene {` — as the app launches\n"
-      refute_includes map, "Settings {" # a closure that was drawn is structure, not a variant
+      refute_includes map, "Settings {", "a closure that was drawn is structure, not a variant"
       assert_includes map, "3 gaps: marked **never drawn**."
     end
   end

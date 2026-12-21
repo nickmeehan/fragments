@@ -1,9 +1,7 @@
 import Foundation
 
-/// The fragments folder: one `<id>.md` per fragment.
 public struct FragmentStore: Sendable {
     public let directory: URL
-    /// What `trash` does with a file: moves it to the macOS Trash. Tests delete it instead, so they leave nothing there.
     public var trashItem: @Sendable (URL) throws -> Void = {
         try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
     }
@@ -16,7 +14,6 @@ public struct FragmentStore: Sendable {
         directory.appending(path: "\(fragment.id).md")
     }
 
-    /// Newest first. A missing folder is an empty list, not an error.
     public func all() throws -> [Fragment] {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: directory.path) else { return [] }
@@ -32,7 +29,6 @@ public struct FragmentStore: Sendable {
         try fragment.markdown.write(to: url(for: fragment), atomically: true, encoding: .utf8)
     }
 
-    /// Moves the file to the Trash, so a stray `x` is recoverable.
     public func trash(_ fragment: Fragment) throws {
         try trashItem(url(for: fragment))
     }

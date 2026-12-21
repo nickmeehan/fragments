@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
-# Drives the real Rex and Claude Code the way ⌘⇧↩, ↩, t, ⌘D and opening the list do, with a harmless prompt: start a
-# session (Rex sets up session naming first), watch where Claude stands, attach while it's alive, title it and attach
-# again, rename it in Rex and read the name back as the title, clear the title, kill it (the watch hears it go), attach
-# again (the thought starts again in a new session, whose id comes back), end it the way trashing the fragment does,
-# end it again. No test reaches these two; this does.
-# Run it on Nick's Mac after changing FragmentsCore/Actions/Rex.swift or updating Rex. Needs Rex running with Remote Control
-# on, and Claude Code signed in. The session runs Claude Code, the default command, in this checkout, a folder Claude
-# already trusts, with Claude's own settings, and is told to use no tools, so it doesn't name the session itself. Session
-# naming is on, as by default: once Rex has set it up, it stays set up.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+echo "Drives the real Rex and Claude Code with a harmless prompt, in this checkout, at low effort and with no tools."
+echo "Needs Rex running with Remote Control on, and Claude Code signed in."
 swift build --package-path FragmentsCore --product Rex -q
 program=$(swift build --package-path FragmentsCore --product Rex --show-bin-path)/Rex
 token=fragments-check-$RANDOM
@@ -19,21 +12,17 @@ label=frag-$id
 rexid=""
 watched=$(mktemp)
 trap 'pkill -f "$program watch"; rex session kill "$label" > /dev/null 2>&1; [ -z "$rexid" ] || rex session kill "$rexid" > /dev/null 2>&1; true' EXIT
-# A leading dash, a quote, double quotes and a dollar sign: each must reach Claude as typed.
 prompt="--check it's \"quoted\" \$HOME: reply with exactly $token and nothing else, using no tools"
 
-# The fragment as Fragments sends it: $1 Rex's session, $2 a title.
 fragment() {
-  local session="" title=""
-  if [ -n "${1:-}" ]; then session=",\"session\":{\"id\":\"$1\",\"folder\":\"$root\"}"; fi
-  if [ -n "${2:-}" ]; then title=",\"title\":\"$2\""; fi
+  local rex_session=${1:-} title=${2:-} session_json="" title_json=""
+  if [ -n "$rex_session" ]; then session_json=",\"session\":{\"id\":\"$rex_session\",\"folder\":\"$root\"}"; fi
+  if [ -n "$title" ]; then title_json=",\"title\":\"$title\""; fi
   printf '{"id":"%s","created":"2026-01-01T00:00:00Z","text":"%s","action":"rex"%s%s}' \
-    "$id" "${prompt//\"/\\\"}" "$session" "$title"
+    "$id" "${prompt//\"/\\\"}" "$session_json" "$title_json"
 }
 
-# Runs the program as the app does: launchd's bare environment, a login zsh, LoginShell.pathLine. `titles` and `watch`
-# take a list of fragments, every other verb one.
-run() {
+run_as_app() {
   local verb=$1 key=fragment open="" close=""
   shift
   if [ "$verb" = titles ] || [ "$verb" = watch ]; then key=fragments open="[" close="]"; fi
@@ -46,7 +35,7 @@ fail() { echo "✗ $1" >&2; exit 1; }
 sessions() { rex session ls | grep -c -e "$label" -e "$token" || true; }
 field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 
-started=$(run start) || fail "start: $started"
+started=$(run_as_app start) || fail "start: $started"
 rexid=$(echo "$started" | field id)
 [ -n "$rexid" ] || fail "start didn't print a session: $started"
 case $started in *'"resume"'*) fail "start kept something of Claude's: $started" ;; esac
@@ -65,29 +54,29 @@ grep '"type":"assistant"' "$transcript" | grep -q "$token" || fail "Claude didn'
 grep '"type":"user"' "$transcript" | grep -qF -e "--check it's \\\"quoted\\\" \$HOME" || fail "the prompt arrived changed"
 echo "✓ Claude got the prompt as typed and answered"
 
-run watch "$rexid" > "$watched" 2>&1 &  # as the app does from launch, until the session goes
+run_as_app watch "$rexid" > "$watched" 2>&1 &
 for _ in $(seq 20); do grep -q '"states"' "$watched" && break; sleep 0.5; done
 grep -q '"states"' "$watched" || fail "watch didn't say where Claude stands: $(cat "$watched")"
 echo "✓ watch said where Claude stands: $(head -1 "$watched")"
 
-kept=$(run attach "$rexid") || fail "attach to the live session failed: $kept"
+kept=$(run_as_app attach "$rexid") || fail "attach to the live session failed: $kept"
 [ "$(sessions)" = 1 ] || fail "attach to a live session started another"
 [ "$(echo "$kept" | field id)" = "$rexid" ] || fail "attach to a live session handed back another: $kept"
 echo "✓ attach showed the live session and handed it back"
 
-title="-check $token"  # a leading dash must stay a name, not become a flag
-run retitle "$rexid" "$title" > /dev/null || fail "retitle failed"
-rex session inspect --json -- "$rexid" | grep -qF "\"label\": \"$title\"" || fail "retitle didn't rename the session"
-run attach "$rexid" "$title" > /dev/null || fail "attach to the renamed session failed"
+dashed_title="-check $token"
+run_as_app retitle "$rexid" "$dashed_title" > /dev/null || fail "retitle failed"
+rex session inspect --json -- "$rexid" | grep -qF "\"label\": \"$dashed_title\"" || fail "retitle didn't rename the session"
+run_as_app attach "$rexid" "$dashed_title" > /dev/null || fail "attach to the renamed session failed"
 [ "$(sessions)" = 1 ] || fail "attach to a renamed session started another"
 echo "✓ retitle named the session after the title, and attach still found it"
 
 renamed="Renamed $token"
 rex session rename -- "$rexid" "$renamed" > /dev/null
-run titles "$rexid" "$title" | grep -qF "\"$id\":\"$renamed\"" || fail "titles didn't read back Rex's name"
-run retitle "$rexid" > /dev/null || fail "clearing the title failed"
+run_as_app titles "$rexid" "$dashed_title" | grep -qF "\"$id\":\"$renamed\"" || fail "titles didn't read back Rex's name"
+run_as_app retitle "$rexid" > /dev/null || fail "clearing the title failed"
 rex session inspect --json -- "$label" > /dev/null || fail "clearing the title didn't name the session $label again"
-run titles "$rexid" | grep -qF "\"$id\":null" || fail "titles didn't read $label as no title"
+run_as_app titles "$rexid" | grep -qF "\"$id\":null" || fail "titles didn't read $label as no title"
 echo "✓ a name changed in Rex comes back as the title, and $label as none"
 
 rex session kill "$label" > /dev/null
@@ -95,7 +84,7 @@ for _ in $(seq 20); do grep -q "\"$id\":null" "$watched" && break; sleep 0.5; do
 grep -q "\"$id\":null" "$watched" || fail "watch didn't hear the session go: $(cat "$watched")"
 pkill -f "$program watch" || true
 echo "✓ watch heard the session go: $(tail -1 "$watched")"
-reopened=$(run attach "$rexid") || fail "attach after the session was gone failed: $reopened"
+reopened=$(run_as_app attach "$rexid") || fail "attach after the session was gone failed: $reopened"
 rexid=$(echo "$reopened" | field id)
 rex session inspect --json -- "$label" | grep -qF "\"session_id\": \"$rexid\"" ||
   fail "attach didn't hand back the session it started again: $reopened"
@@ -103,8 +92,8 @@ for _ in $(seq 30); do rex capture -s "$label" | grep -q "$token" && break; slee
 rex capture -s "$label" | grep -q "$token" || fail "the session started again doesn't show the thought"
 echo "✓ attach started the thought again once the session was gone, and handed back the new one"
 
-run end "$rexid" > /dev/null || fail "end failed"
+run_as_app end "$rexid" > /dev/null || fail "end failed"
 if rex session inspect --json -- "$rexid" > /dev/null 2>&1; then fail "end left the session running"; fi
 [ "$(sessions)" = 0 ] || fail "end left a session behind"
-run end "$rexid" > /dev/null || fail "end of a session that's already gone failed"
+run_as_app end "$rexid" > /dev/null || fail "end of a session that's already gone failed"
 echo "✓ end closed the session; ending it again did nothing"

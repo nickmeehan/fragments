@@ -1,15 +1,3 @@
-# A build folder from main's last run, put back so the build rebuilds only what changed since. The build system still
-# decides what to trust: it rebuilds whatever's inputs differ from what the kept folder was built from, so an old
-# folder costs time, never correctness. Two settings make "differ" mean the contents: bin/ci's mtimes step times
-# every file by what is in it, and the build system is told to pay no mind to which disk and inode a file is on.
-#
-# The newest folder from the same image comes first, then from any image of the same macOS: GitHub updates its images
-# every week, and a folder from the image before costs only what the new image changed, where none costs the whole
-# build.
-#
-# Only main keeps a folder (actions/cache/save with this action's key and path, after the build): a PR's run then
-# waits on nothing to keep one, and starts from main's. The cache knows an entry by its name and its exact paths, so
-# the save takes both from here.
 name: Kept build
 description: Put back the build folder main's last run left.
 inputs:
@@ -52,5 +40,6 @@ runs:
         restore-keys: |
           ${{ steps.name.outputs.image }}
           ${{ steps.name.outputs.os }}
-    - shell: bash
+    - name: Judge a kept file by its contents, not the disk and inode it is on
+      shell: bash
       run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES

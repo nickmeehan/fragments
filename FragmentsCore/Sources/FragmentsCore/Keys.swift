@@ -10,7 +10,6 @@ public struct Modifiers: OptionSet, Hashable, Sendable {
     public static let option = Modifiers(rawValue: 4)
     public static let control = Modifiers(rawValue: 8)
 
-    /// The glyphs, in the order the app writes its chords: `⌘⇧⌥⌃`.
     public var symbols: String {
         var symbols = ""
         if contains(.command) { symbols += "⌘" }
@@ -21,22 +20,17 @@ public struct Modifiers: OptionSet, Hashable, Sendable {
     }
 }
 
-/// A keystroke as the model sees it. The app maps NSEvent into this.
 public enum Key: Equatable, Sendable {
     case char(Character, Modifiers)
     case enter(Modifiers)
-    /// Any other key held with ⌘: an action's chord, or the editor's (⌘A, ⌘V…) when no action owns it.
     case command(KeyCombo)
     case escape
     case up
     case down
 }
 
-/// A hotkey written the way Settings stores it: `option+space`, `cmd+shift+f`. Also an action's chord in the
-/// capture panel: `cmd+option+return`, `cmd+r`.
 public struct KeyCombo: Hashable, Sendable {
     public var modifiers: Modifiers
-    /// Lowercase key name: `space`, `a`, `f5`, `return`.
     public var key: String
 
     public init(modifiers: Modifiers, key: String) {
@@ -61,7 +55,6 @@ public struct KeyCombo: Hashable, Sendable {
         key = ["enter": "return", "esc": "escape"][last] ?? last
     }
 
-    /// As Settings and the `actions` preference store it, which `init?(_:)` reads back: `cmd+shift+r`.
     public var written: String {
         let names: [(Modifiers, String)] = [
             (.command, "cmd"), (.shift, "shift"), (.option, "option"), (.control, "control"),
@@ -69,7 +62,6 @@ public struct KeyCombo: Hashable, Sendable {
         return (names.filter { modifiers.contains($0.0) }.map(\.1) + [key]).joined(separator: "+")
     }
 
-    /// As the footer and Settings show it: `⌘⌥↩`, `⌘R`, `⌘F5`.
     public var symbols: String {
         let glyphs = ["return": "↩", "space": "Space", "tab": "⇥", "delete": "⌫", "escape": "esc"]
         return modifiers.symbols + (glyphs[key] ?? key.uppercased())

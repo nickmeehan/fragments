@@ -1,8 +1,5 @@
 import XCTest
 
-/// End-to-end flows against the real app: launch → type → chord → files and sessions appear.
-/// Runs with a temp fragments folder, dictation off and action choices in memory, so no user data, preference or
-/// Wispr Flow is touched.
 final class CaptureFlowTests: XCTestCase {
     private var folder: URL!
 
@@ -16,17 +13,13 @@ final class CaptureFlowTests: XCTestCase {
         app.launchEnvironment["FRAGMENTS_DIR"] = folder.path
         app.launchEnvironment["FRAGMENTS_NO_DICTATION"] = "1"
         app.launchEnvironment["FRAGMENTS_CHOICES_IN_MEMORY"] = "1"
-        // Rex runs the stand-in `addFakeRex` writes, never the real one: no test starts a real session or Claude.
         app.launchEnvironment["FRAGMENTS_REX"] = folder.appending(path: "rex").path
         app.launchEnvironment["FRAGMENTS_OPEN"] = folder.appending(path: "open").path
-        // `-key value` pairs land in UserDefaults' argument domain, overriding Settings for this launch.
         app.launchArguments = arguments + defaults.flatMap { ["-\($0.key)", $0.value] }
         app.launch()
         return app
     }
 
-    /// The list of a new launch, once the app has listed `action`. A launch lists its actions in its first moments,
-    /// and until it has, ↩ on a launched fragment opens the note and a new title isn't passed on. Waits in ⌘,.
     private func launchList(listing action: String) -> XCUIApplication {
         let app = launch(arguments: ["--list"])
         app.typeKey(",", modifierFlags: .command)
@@ -47,7 +40,6 @@ final class CaptureFlowTests: XCTestCase {
         return []
     }
 
-    /// Saves a PNG of the app's windows when FRAGMENTS_SHOT names a path (pass via TEST_RUNNER_FRAGMENTS_SHOT).
     private func snapshot(_ app: XCUIApplication, _ name: String) {
         guard let base = ProcessInfo.processInfo.environment["FRAGMENTS_SHOT"] else { return }
         try? app.screenshot().pngRepresentation.write(to: URL(filePath: "\(base)-\(name).png"))
@@ -79,18 +71,17 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["second thought"].appears(within: 5))
         XCTAssertTrue(app.staticTexts["first thought"].exists)
         snapshot(app, "list")
-        app.typeKey("s", modifierFlags: [])  // a letter no longer opens a row
-        XCTAssertFalse(app.textViews["draft"].exists)
-        app.typeKey("2", modifierFlags: .command)  // ⌘2 = second row = the older fragment
+        app.typeKey("s", modifierFlags: [])
+        XCTAssertFalse(app.textViews["draft"].exists, "a letter should not open a row")
+        app.typeKey("2", modifierFlags: .command)
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 3))
-        XCTAssertEqual(editor.value as? String, "first thought")
+        XCTAssertEqual(editor.value as? String, "first thought", "⌘2 should open the second row, the older fragment")
         snapshot(app, "detail")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["second thought"].appears(within: 3))
     }
 
-    /// Typing in the list filters it instead of jumping, and ↩ opens what's left.
     func testTypingFiltersTheList() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (index, text) in ["first thought", "second thought"].enumerated() {
@@ -157,10 +148,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "second thought", "coming back from a note leaves the cursor on it")
     }
 
-    /// A stand-in for `rex` that answers like Rex: a new session, a live one for `session inspect`, the file `sessions`
-    /// for `session ls`, one connected app, a select that works, agents that don't name their sessions yet, and an
-    /// event stream that says Claude in `session:alive` is waiting on a permission. It logs each call the actions make
-    /// to `rex.log`, and each call `watch` makes, which runs alongside them, to `rex-watch.log`.
     private func addFakeRex() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fake = folder.appending(path: "rex")
@@ -194,10 +181,6 @@ final class CaptureFlowTests: XCTestCase {
         """.write(to: folder.appending(path: "open"), atomically: true, encoding: .utf8)
     }
 
-    /// Rex is the bundled launch action on ⌘⇧↩. Its folder starts from the old Settings → Claude Code value, which the
-    /// launch arguments set; it has Rex set up session naming, the session it starts runs Claude Code and is all that's
-    /// kept, ↩ in the list shows it again, its row says what Claude is waiting on, t names it, and a name changed in
-    /// Rex comes back as the title.
     func testRexStartsASessionAndComesBackToIt() throws {
         try addFakeRex()
         try addFakeOpen()
@@ -205,7 +188,7 @@ final class CaptureFlowTests: XCTestCase {
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("say hello")
-        editor.typeKey("k", modifierFlags: .command)  // wait in ⌘K until Rex has compiled
+        editor.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Rex"].appears(within: 90), "Rex should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(editor.appears(within: 3))
@@ -264,8 +247,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(waitForFile(file, containing: "title: Renamed in Rex"), "and be saved as the title")
     }
 
-    /// Every row ends at one right edge, and a dot is the last thing in its row. Each dot a row shows, whichever
-    /// state it stands for, now or later, is a `sign`: each sits at that edge with the row's words to its left.
     func testEveryDotSitsAtTheRightEdgeOfItsRow() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try "---\nid: 20260101-000000-0000\naction: keep\n---\n\na plain note\n"
@@ -315,9 +296,6 @@ final class CaptureFlowTests: XCTestCase {
         }
     }
 
-    // MARK: Actions
-
-    /// Writes an action into the temp folder's `actions/`, where the app compiles it at launch.
     private func addAction(_ id: String, _ source: String) throws {
         let directory = folder.appending(path: "actions")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -328,7 +306,6 @@ final class CaptureFlowTests: XCTestCase {
         }
     }
 
-    /// A run action that writes what it was sent, with its one setting in front, to `echo.txt` in the temp folder.
     private func addEcho() throws {
         try addAction(
             "echo",
@@ -364,7 +341,6 @@ final class CaptureFlowTests: XCTestCase {
         return false
     }
 
-    /// ⌘K lists the kickoffs that are on; typing filters and ↩ sends through the action's own path.
     func testCommandKSendsWithAKickoff() throws {
         try addEcho()
         let app = launch()
@@ -382,15 +358,13 @@ final class CaptureFlowTests: XCTestCase {
             try String(contentsOf: folder.appending(path: fragment), encoding: .utf8).contains("action: echo"))
     }
 
-    /// ⌘, in the list: space turns an action off and on, r refuses a taken chord and takes a free one, and ↩ edits a
-    /// setting that then reaches the action. Choices stay in memory for this launch, never in your preferences.
     func testCommandCommaManagesActions() throws {
         try addEcho()
         let app = launch(arguments: ["--list"])
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Actions"].appears(within: 5))
         XCTAssertTrue(app.staticTexts["Echo"].appears(within: 90), "Echo should compile and be listed")
-        app.typeKey("j", modifierFlags: [])  // Echo is yours
+        app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey("j", modifierFlags: [])
         app.typeKey(" ", modifierFlags: [])
@@ -416,7 +390,6 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["pre-"].appears(within: 3))
 
-        // Both reach the action: back to the list, ⌘N for a new fragment, and the new chord sends it with the prefix.
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey(.escape, modifierFlags: [])
         app.typeKey("n", modifierFlags: .command)
@@ -427,7 +400,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(waitForFile("echo.txt", containing: "pre-echoed"))
     }
 
-    /// A launch action's start returns a session the fragment keeps; ↩ on that fragment in the list attaches.
     func testLaunchActionStartsThenAttachesFromTheList() throws {
         try addAction(
             "ticket",
@@ -455,7 +427,7 @@ final class CaptureFlowTests: XCTestCase {
         let editor = app.textViews["draft"]
         XCTAssertTrue(editor.appears(within: 5))
         editor.typeText("file a ticket")
-        editor.typeKey("k", modifierFlags: .command)  // wait in ⌘K until Ticket has compiled
+        editor.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Ticket"].appears(within: 90), "Ticket should compile and be listed")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(editor.appears(within: 3))
@@ -470,7 +442,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(waitForFile(fragment, containing: "session: T-2"), "attach's session should replace start's")
     }
 
-    /// The global hotkey is the real entry point: nothing else is frontmost when it fires.
     func testGlobalHotkeyOpensCapture() throws {
         let app = launch(arguments: [])
         XCTAssertFalse(app.textViews["draft"].exists)
@@ -479,7 +450,6 @@ final class CaptureFlowTests: XCTestCase {
         XCTAssertTrue(app.textViews["draft"].appears(within: 5))
     }
 
-    /// Its default chord, so a macOS shortcut taking ⌃⌥Space on a fresh Mac shows up here.
     func testQuietHotkeyOpensCapture() throws {
         let app = launch(arguments: [])
         XCTAssertFalse(app.textViews["draft"].exists)
@@ -490,24 +460,18 @@ final class CaptureFlowTests: XCTestCase {
 }
 
 extension XCUIElement {
-    /// Whether the element is on screen within `timeout`. Looks at once: `waitForExistence` looks for the first time
-    /// after a second, and most of what a test waits for is already there.
     fileprivate func appears(within timeout: TimeInterval) -> Bool {
         exists || waitForExistence(timeout: timeout)
     }
 
-    /// Whether the element is off screen within `timeout`, looking at once for the same reason.
     fileprivate func isGone(within timeout: TimeInterval) -> Bool {
         !exists || waitForNonExistence(timeout: timeout)
     }
 
-    /// Types a chord that sends the fragment, which hides the panel. `typeKey` alone comes back five seconds a
-    /// modifier after the panel hides. With the modifiers held around it, it comes back at once.
     fileprivate func send(_ key: XCUIKeyboardKey, modifierFlags flags: XCUIElement.KeyModifierFlags) {
         XCUIElement.perform(withKeyModifiers: flags) { typeKey(key, modifierFlags: flags) }
     }
 
-    /// The same for a chord on a letter.
     fileprivate func send(_ key: String, modifierFlags flags: XCUIElement.KeyModifierFlags) {
         XCUIElement.perform(withKeyModifiers: flags) { typeKey(key, modifierFlags: flags) }
     }

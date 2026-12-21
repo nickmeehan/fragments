@@ -1,0 +1,620 @@
+#!/usr/bin/env ruby
+require "optparse"
+require "pathname"
+require "ripper"
+
+module Comments
+  Found = Struct.new(:line, :text, :doc)
+  PLAIN = %w[repos .shellcheckrc .gitignore .gitattributes .dockerignore .tool-versions].freeze
+  RUBY_FILES = %w[Gemfile Rakefile Brewfile Guardfile Capfile Podfile Fastfile].freeze
+  NO_COMMENTS = %w[.md .markdown .json .txt .lock .keep .gitkeep .csv .png .jpg .jpeg .gif .ico .icns .pdf .woff .woff2 .ttf
+                   .otf].freeze
+  NO_COMMENT_FILES = %w[LICENSE COPYING .swift-format .ruby-version .node-version .python-version .nvmrc].freeze
+  SHEBANG = /\A#!/
+  SWIFT_TOOLS = %r{\A// swift-tools-version:}
+  SHELLCHECK = /\A#\s*shellcheck(\s+(disable|enable|source|source-path|shell|external-sources|extended-analysis)=[^\s#]+)+\s*\z/
+  RUBOCOP = %r{\A#\s*rubocop:(disable|enable|todo)\s+[\w/]+(\s*,\s*[\w/]+)*\s*\z}
+  MAGIC = /\A#\s*(-\*-\s*)?(frozen_string_literal|encoding|coding|warn_indent|shareable_constant_value)\s*:\s*[\w-]+\s*(-\*-\s*)?\z/
+  PEP263 = /\A#\s*(-\*-\s*)?(en)?coding[:=]\s*[\w.-]+\s*(-\*-\s*)?\z/
+  MODIFIERS = "public|open|internal|fileprivate|private|package|static|class|final|override|required|convenience|" \
+              "mutating|nonmutating|nonisolated|lazy|weak|unowned|indirect|dynamic|optional"
+  LEADING = /\A\s*((@\S+|(#{MODIFIERS})(\([\w ]+\))?)\s+)*/
+  DECLARATION = /#{LEADING}(func|var|let|struct|class|enum|protocol|extension|actor|init|subscript|typealias|associatedtype|case)\b/
+  CODE_HEADER = /\b(func|init|deinit|subscript|var|let|get|set|willSet|didSet|if|else|for|while|switch|guard|do|catch|defer|repeat|return|in)\b/
+  HEREDOC = /\A<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([^\s;|&<>()'"`]+))/
+  REGEX_AFTER = %w[return case in try await throw yield if while guard typeof instanceof new delete void do else of].freeze
+
+  module_function
+
+  def language(path, source)
+    name = File.basename(path)
+    return :none if NO_COMMENT_FILES.include?(name)
+    return :plain if PLAIN.include?(name)
+    return :ruby if RUBY_FILES.include?(name)
+    case File.extname(name).downcase
+    when ".rb", ".rake", ".gemspec", ".ru", ".thor" then :ruby
+    when ".sh", ".bash", ".zsh" then :shell
+    when ".yml", ".yaml" then :yaml
+    when ".swift" then :swift
+    when ".py", ".toml" then :python
+    when ".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx" then :js
+    when ".css" then :css
+    when ".html", ".htm", ".svg", ".xml", ".plist", ".entitlements" then :html
+    when *NO_COMMENTS then :none
+    when ""
+      case source[/\A#!.*/].to_s
+      when /ruby/ then :ruby
+      when /\b(ba|z|da)?sh\b/ then :shell
+      when /python/ then :python
+      end
+    end
+  end
+
+  def find(path, source)
+    case language(path, source)
+    when :ruby then ruby(source)
+    when :shell then hashes(source, :shell)
+    when :python then hashes(source, :python)
+    when :plain then plain(source)
+    when :yaml then yaml(source)
+    when :swift then swift(source)
+    when :js then clike(source, 1)
+    when :css then css(source, 1)
+    when :html then markup(source)
+    when :none then []
+    end
+  end
+
+  def ruby(source)
+    leading = true
+    Ripper.lex(source).filter_map do |(line, _), type, text|
+      comment = %i[on_comment on_embdoc_beg on_embdoc on_embdoc_end].include?(type)
+      leading &&= comment || %i[on_nl on_ignored_nl on_sp].include?(type)
+      next unless comment
+      text = text.strip
+      next if line == 1 && text.match?(SHEBANG)
+      next if type == :on_comment && ((leading && text.match?(MAGIC)) || text.match?(RUBOCOP))
+      Found.new(line, text, false)
+    end
+  end
+
+  def plain(source)
+    source.each_line.with_index(1).filter_map do |line, number|
+      Found.new(number, line.strip, false) if line.lstrip.start_with?("#")
+    end
+  end
+
+  def hashes(source, dialect, first_line: 1)
+    found = []
+    quote = nil
+    parens = []
+    heredocs = []
+    heredoc = nil
+    source.each_line.with_index(first_line) do |line, number|
+      if heredoc
+        body = line.chomp
+        body = body.sub(/\A\t+/, "") if heredoc[:strip_tabs]
+        heredoc = heredocs.shift if body == heredoc[:tag]
+        next
+      end
+      word_start = true
+      arithmetic = 0
+      expansions = 0
+      i = 0
+      while i < line.size
+        c = line[i]
+        if quote
+          closing = quote == "$'" ? "'" : quote
+          if quote == '"' && dialect == :shell && line[i, 2] == "$("
+            parens << :in_double_quotes
+            quote = nil
+            i += 1
+            word_start = true
+          elsif c == "\\" && !(quote == "'" && dialect == :shell)
+            i += 1
+          elsif line[i, closing.size] == closing
+            i += closing.size - 1
+            quote = nil
+          end
+          word_start = false if quote
+        elsif arithmetic.positive?
+          arithmetic += 1 if c == "("
+          arithmetic -= 1 if c == ")"
+          word_start = false
+        elsif c == "\\"
+          i += 1
+          word_start = false
+        elsif c == "#" && (dialect == :python || (word_start && expansions.zero?))
+          text = line[i..].strip
+          allowed = (number == 1 && text.match?(SHEBANG)) ||
+                    (dialect == :shell && text.match?(SHELLCHECK)) ||
+                    (dialect == :python && number <= 2 && text.match?(PEP263))
+          found << Found.new(number, text, false) unless allowed
+          break
+        elsif dialect == :python
+          if ['"""', "'''"].include?(line[i, 3])
+            quote = line[i, 3]
+            i += 2
+          elsif ["'", '"'].include?(c)
+            quote = c
+          end
+        elsif c == "$" && line[i + 1] == "'"
+          quote = "$'"
+          i += 1
+          word_start = false
+        elsif ["'", '"', "`"].include?(c)
+          quote = c
+          word_start = false
+        elsif line[i, 3] == "$((" || (word_start && line[i, 2] == "((")
+          i += line[i] == "$" ? 2 : 1
+          arithmetic = 2
+          word_start = false
+        elsif line[i, 2] == "${"
+          expansions += 1
+          i += 1
+          word_start = false
+        elsif c == "}" && expansions.positive?
+          expansions -= 1
+          word_start = false
+        elsif line[i, 2] == "<<" && line[i + 2] != "<" && (i.zero? || line[i - 1] != "<") &&
+              (m = line[i..].match(HEREDOC))
+          heredocs << { tag: m[2] || m[3] || m[4], strip_tabs: m[1] == "-" }
+          i += m[0].size - 1
+          word_start = false
+        elsif line[i, 2] == "$(" || (["<", ">"].include?(c) && line[i + 1] == "(")
+          parens << :substitution
+          i += 1
+          word_start = true
+        elsif c == "("
+          parens << :group
+          word_start = true
+        elsif c == ")"
+          closed = parens.pop
+          quote = '"' if closed == :in_double_quotes
+          word_start = closed.nil? || closed == :group
+        elsif c.match?(/[\s;&|<>]/)
+          word_start = true
+        else
+          word_start = false
+        end
+        i += 1
+      end
+      heredoc = heredocs.shift if quote.nil? && arithmetic.zero?
+    end
+    found
+  end
+
+  def yaml(source)
+    found = []
+    lines = source.lines
+    i = 0
+    while i < lines.size
+      line = lines[i]
+      found.concat(yaml_line(line, i + 1))
+      if (block = line.match(/\A(\s*)(-\s+)?(?:([\w-]+):\s*)?[|>][-+0-9]*\s*(#.*)?\s*\z/))
+        indent = block[1].size + (block[3] ? block[2].to_s.size : 0)
+        body = []
+        j = i + 1
+        while j < lines.size && (lines[j].strip.empty? || lines[j][/\A */].size > indent)
+          body << lines[j]
+          j += 1
+        end
+        margin = body.reject { |text| text.strip.empty? }.map { |text| text[/\A */].size }.min || 0
+        text = body.map { |text| text.strip.empty? ? "\n" : text[margin..] }.join
+        found.concat(hashes(text, :shell, first_line: i + 2)) if block[3] == "run"
+        found.concat(clike(text, i + 2)) if block[3] == "script"
+        i = j
+      else
+        i += 1
+      end
+    end
+    found
+  end
+
+  def yaml_line(line, number)
+    quote = nil
+    line.each_char.with_index do |c, i|
+      if quote then quote = nil if c == quote
+      elsif c == "'" || c == '"' then quote = c if i.zero? || line[i - 1].match?(/[\s:\[{,-]/)
+      elsif c == "#" && (i.zero? || line[i - 1].match?(/\s/))
+        return [Found.new(number, line[i..].strip, false)]
+      end
+    end
+    []
+  end
+
+  def swift(source)
+    s = source.chars
+    lines = source.lines
+    found = []
+    stack = [[:code, 0]]
+    scopes = []
+    line = 1
+    line_start = 0
+    last = nil
+    i = 0
+    while i < s.size
+      c = s[i]
+      context = stack.last
+      if context[0] == :code
+        if c == "/" && s[i + 1] == "/"
+          stop = i
+          stop += 1 while stop < s.size && s[stop] != "\n"
+          text = s[i...stop].join.strip
+          unless line == 1 && text.match?(SWIFT_TOOLS)
+            doc = text.start_with?("///") && !text.start_with?("////")
+            found << Found.new(line, text, doc && documents_api?(lines, line, scopes))
+          end
+          i = stop
+          next
+        elsif c == "/" && s[i + 1] == "*"
+          doc = s[i + 2] == "*" && s[i + 3] != "/"
+          first = line
+          start = i
+          depth = 0
+          while i < s.size
+            if s[i] == "/" && s[i + 1] == "*"
+              depth += 1
+              i += 2
+            elsif s[i] == "*" && s[i + 1] == "/"
+              depth -= 1
+              i += 2
+              break if depth.zero?
+            else
+              line += 1 if s[i] == "\n"
+              i += 1
+            end
+          end
+          api = doc && documents_api?(lines, line, scopes)
+          s[start...i].join.lines.each_with_index { |text, k| found << Found.new(first + k, text.strip, api) }
+          next
+        elsif c == "#" && (raw = raw_delimiter(s, i))
+          hashes, kind, size = raw
+          if kind == :regex
+            start = i
+            i += size
+            i += 1 until i >= s.size || (s[i] == "/" && s[i + 1, hashes].join == "#" * hashes)
+            i += 1 + hashes
+            newlines = s[start...i].count("\n")
+            if newlines.positive?
+              line += newlines
+              line_start = start + s[start...i].rindex("\n") + 1
+            end
+            last = "x"
+          else
+            stack << [:string, hashes, kind == :multiline]
+            i += size
+          end
+          next
+        elsif c == "/" && regex_can_start?(s, i, last) && (stop = bare_regex_end(s, i))
+          i = stop + 1
+          last = "x"
+          next
+        elsif s[i, 3].join == '"""'
+          stack << [:string, 0, true]
+          i += 3
+          next
+        elsif c == '"'
+          stack << [:string, 0, false]
+        elsif c == "(" then context[1] += 1
+        elsif c == ")" && stack.size > 1 && context[1].zero? then stack.pop
+        elsif c == ")" then context[1] -= 1
+        elsif c == "{" then scopes << scope_kind(header(s, line_start, i, lines, line))
+        elsif c == "}" then scopes.pop
+        end
+        last = c unless c.match?(/\s/)
+      else
+        _, hashes, multiline = context
+        closing = (multiline ? '"""' : '"') + "#" * hashes
+        if c == "\\" && s[i + 1, hashes].join == "#" * hashes
+          after = s[i + 1 + hashes]
+          if after == "("
+            stack << [:code, 0]
+          elsif after == "\n"
+            line += 1
+            line_start = i + 2 + hashes
+          end
+          i += 2 + hashes
+          next
+        elsif s[i, closing.size].join == closing
+          stack.pop
+          i += closing.size
+          last = '"'
+          next
+        end
+      end
+      if c == "\n"
+        line += 1
+        line_start = i + 1
+      end
+      i += 1
+    end
+    found
+  end
+
+  def raw_delimiter(s, i)
+    j = i
+    j += 1 while s[j] == "#"
+    hashes = j - i
+    return [hashes, :multiline, hashes + 3] if s[j, 3].join == '"""'
+    return [hashes, :string, hashes + 1] if s[j] == '"'
+    [hashes, :regex, hashes + 1] if s[j] == "/"
+  end
+
+  def regex_can_start?(s, i, last)
+    return false if s[i + 1].nil? || s[i + 1].match?(/[\s*\/]/)
+    return true if last.nil? || "([{,=:;!&|?+-*%<>^~".include?(last)
+    return false unless last.match?(/\w/)
+    j = i - 1
+    j -= 1 while j >= 0 && s[j].match?(/\s/)
+    k = j
+    k -= 1 while k >= 0 && s[k].match?(/\w/)
+    REGEX_AFTER.include?(s[(k + 1)..j].join)
+  end
+
+  def bare_regex_end(s, i)
+    k = i + 1
+    in_class = false
+    while k < s.size && s[k] != "\n"
+      if s[k] == "\\"
+        k += 2
+        next
+      end
+      in_class = true if s[k] == "["
+      in_class = false if s[k] == "]"
+      return (s[k - 1].match?(/\s/) ? nil : k) if s[k] == "/" && !in_class
+      k += 1
+    end
+    nil
+  end
+
+  def header(s, line_start, i, lines, line)
+    text = s[line_start...i].join.strip
+    return text unless text.empty?
+    (line - 2).downto(0).map { |k| lines[k].to_s.strip }.find { |previous| !previous.empty? }.to_s
+  end
+
+  def scope_kind(header)
+    return :code if header.match?(CODE_HEADER)
+    public = header.match?(/\b(public|open)\b/)
+    return(public ? :public_protocol : :protocol) if header.match?(/\bprotocol\b/)
+    return(public ? :public_type : :type) if header.match?(/\b(struct|class|enum|extension|actor)\b/)
+    :code
+  end
+
+  def documents_api?(lines, line, scopes)
+    declaration = lines[line..].to_a.find { |text| !text.match?(%r{\A\s*(///|(@\w+(\([^)]*\))?\s*)+\z)}) }.to_s
+    return false unless declaration.match?(DECLARATION)
+    declaration[LEADING].match?(/\b(public|open)\b/) ||
+      declaration.match?(/\A\s*extension\b/) ||
+      scopes.last == :public_protocol ||
+      (scopes.last == :public_type && declaration.match?(/\A\s*(indirect\s+)?case\b/))
+  end
+
+  def clike(source, first_line)
+    s = source.chars
+    found = []
+    line = first_line
+    stack = [[:code, 0]]
+    last = nil
+    i = 0
+    while i < s.size
+      c = s[i]
+      context = stack.last
+      if context[0] == :template
+        if c == "\\"
+          i += 1
+        elsif c == "`"
+          stack.pop
+          last = "x"
+        elsif c == "$" && s[i + 1] == "{"
+          stack << [:code, 0]
+          i += 1
+        end
+      elsif c == "/" && s[i + 1] == "/"
+        stop = i
+        stop += 1 while stop < s.size && s[stop] != "\n"
+        found << Found.new(line, s[i...stop].join.strip, false)
+        i = stop
+        next
+      elsif c == "/" && s[i + 1] == "*"
+        stop = i + 2
+        stop += 1 until stop >= s.size || (s[stop] == "*" && s[stop + 1] == "/")
+        s[i...[stop + 2, s.size].min].join.lines.each_with_index { |text, k| found << Found.new(line + k, text.strip, false) }
+        line += s[i...stop].count("\n")
+        i = stop + 2
+        next
+      elsif c == "/" && regex_can_start?(s, i, last) && (stop = bare_regex_end(s, i))
+        i = stop + 1
+        last = "x"
+        next
+      elsif ["'", '"'].include?(c)
+        i += 1
+        until i >= s.size || s[i] == c || s[i] == "\n"
+          i += 1 if s[i] == "\\"
+          i += 1
+        end
+        last = "x"
+      elsif c == "`"
+        stack << [:template]
+      elsif c == "{"
+        context[1] += 1
+        last = c
+      elsif c == "}" && stack.size > 1 && context[1].zero?
+        stack.pop
+      elsif c == "}"
+        context[1] -= 1
+        last = c
+      elsif !c.match?(/\s/)
+        last = c
+      end
+      line += 1 if s[i] == "\n"
+      i += 1
+    end
+    found
+  end
+
+  def css(source, first_line)
+    s = source.chars
+    found = []
+    line = first_line
+    i = 0
+    while i < s.size
+      if s[i] == "/" && s[i + 1] == "*"
+        stop = i + 2
+        stop += 1 until stop >= s.size || (s[stop] == "*" && s[stop + 1] == "/")
+        s[i...[stop + 2, s.size].min].join.lines.each_with_index { |text, k| found << Found.new(line + k, text.strip, false) }
+        line += s[i...stop].count("\n")
+        i = stop + 2
+      elsif ["'", '"'].include?(s[i])
+        stop = i + 1
+        stop += 1 until stop >= s.size || s[stop] == s[i]
+        line += s[i...stop].count("\n")
+        i = stop + 1
+      else
+        line += 1 if s[i] == "\n"
+        i += 1
+      end
+    end
+    found
+  end
+
+  def markup(source)
+    found = []
+    pattern = %r{<!--|<(style|script)\b[^>]*>}i
+    offset = 0
+    while (match = source.match(pattern, offset))
+      start = match.begin(0)
+      line = source[0...start].count("\n") + 1
+      if match[0] == "<!--"
+        stop = source.index("-->", start) || source.size
+        source[start...stop + 3].lines.each_with_index { |text, k| found << Found.new(line + k, text.strip, false) }
+        offset = stop + 3
+      else
+        body_start = match.end(0)
+        stop = source.index(%r{</#{match[1]}\s*>}i, body_start) || source.size
+        body = source[body_start...stop]
+        body_line = line + match[0].count("\n")
+        found.concat(match[1].casecmp?("style") ? css(body, body_line) : clike(body, body_line))
+        offset = stop
+      end
+    end
+    found
+  end
+end
+
+class Check
+  def initialize(baseline:, doc_comments:)
+    @baseline_path = baseline
+    @doc_comments = doc_comments.map { |dir| File.join(dir, "") }
+  end
+
+  def comments(path)
+    source = File.binread(path)
+    return [] if source.include?("\0")
+    found = Comments.find(path, source.force_encoding("UTF-8").scrub)
+    return nil if found.nil?
+    @doc_comments.any? { |dir| path.start_with?(dir) } ? found.reject(&:doc) : found
+  end
+
+  def baseline(text, source)
+    text.to_s.lines.reject { |line| line.strip.empty? }.to_h do |line|
+      count, path = line.strip.split(" ", 2)
+      abort "#{source}: #{line.strip.inspect} isn't \"COUNT PATH\"." unless count.to_s.match?(/\A\d+\z/) && path
+      [path, Integer(count)]
+    end
+  end
+
+  def current_baseline
+    File.exist?(@baseline_path) ? baseline(File.read(@baseline_path), @baseline_path) : {}
+  end
+
+  def main_baseline
+    unless system("git", "rev-parse", "-q", "--verify", "origin/main^{commit}", out: File::NULL)
+      abort "origin/main is missing, so the baseline can't be held to main's. Fetch it first." if ci?
+      return nil
+    end
+    return nil unless on_main?(checker_path)
+    text = IO.popen(["git", "show", "origin/main:#{@baseline_path}"], err: File::NULL, &:read)
+    $?.success? ? baseline(text, "origin/main:#{@baseline_path}") : {}
+  end
+
+  def ci?
+    !ENV.fetch("CI", "").match?(/\A(|0|false|no)\z/i)
+  end
+
+  def checker_path
+    top = IO.popen(%w[git rev-parse --show-toplevel], &:read).strip
+    Pathname(File.realpath($PROGRAM_NAME)).relative_path_from(Pathname(File.realpath(top))).to_s
+  end
+
+  def on_main?(path)
+    system("git", "cat-file", "-e", "origin/main:#{path}", err: File::NULL)
+  end
+
+  def problems(files, every_file:)
+    counts = files.to_h { |path| [path, comments(path)] }
+    unread = counts.select { |_, found| found.nil? }.keys
+    counts = counts.compact.reject { |_, found| found.empty? }
+    allowed = current_baseline
+    allowed = allowed.slice(*files) unless every_file
+    main = allowed.empty? ? nil : main_baseline
+    problems = unread.map do |path|
+      "#{path}: bin/check-comments can't read this kind of file. Add its comment syntax to Comments.language, " \
+        "or its name to NO_COMMENTS if it has none."
+    end
+    counts.each do |path, found|
+      next if found.size <= allowed.fetch(path, 0)
+      problems << "#{path}: #{found.size} comments, #{allowed.fetch(path, 0)} allowed. Delete them; " \
+                  "say it in code or a check instead."
+      found.each { |f| problems << "  #{path}:#{f.line}: #{f.text}" }
+    end
+    allowed.each do |path, count|
+      have = counts.fetch(path, []).size
+      problems << "#{path}: #{have} comments, the baseline says #{count}. Run bin/check-comments --shrink." if have < count
+      if main && count > main.fetch(path, 0)
+        problems << "#{path}: the baseline allows #{count}, main's #{main.fetch(path, 0)}. It only shrinks."
+      end
+    end
+    [problems, counts]
+  end
+
+  def shrink(files, every_file:)
+    _, counts = problems(files, every_file: every_file)
+    kept = current_baseline.filter_map do |path, count|
+      have = every_file || files.include?(path) ? [counts.fetch(path, []).size, count].min : count
+      "#{have} #{path}" if have.positive?
+    end
+    kept.empty? ? File.delete(@baseline_path) : File.write(@baseline_path, kept.join("\n") + "\n")
+  end
+end
+
+baseline = ".comments-baseline"
+doc_comments = []
+shrink = false
+OptionParser.new do |o|
+  o.banner = "usage: bin/check-comments [--shrink] [--baseline FILE] [--doc-comments DIR]... [FILE...]\n" \
+             "Fails on any comment that isn't a shebang, a magic comment or a linter directive, beyond what the " \
+             "baseline allows each file. The baseline only shrinks: --shrink lowers it to what is left."
+  o.on("--baseline FILE") { |file| baseline = file }
+  o.on("--doc-comments DIR", "doc comments (///) on the public API under DIR are allowed") { |dir| doc_comments << dir }
+  o.on("--shrink") { shrink = true }
+end.parse!
+
+every_file = ARGV.empty?
+if every_file
+  listed = IO.popen(%w[git ls-files -z --cached --others --exclude-standard], err: File::NULL, &:read)
+  abort "bin/check-comments lists files with git: run it inside a git checkout." unless $?.success?
+  files = listed.split("\0").uniq
+else
+  files = ARGV
+end
+files = files.select { |path| File.file?(path) && !File.symlink?(path) } - [baseline]
+check = Check.new(baseline: baseline, doc_comments: doc_comments)
+if shrink
+  check.shrink(files, every_file: every_file) if File.exist?(baseline)
+  exit
+end
+problems, counts = check.problems(files, every_file: every_file)
+abort problems.join("\n") unless problems.empty?
+puts "No new comments (#{counts.values.sum(&:size)} left in the baseline)."

@@ -7,7 +7,6 @@ import Testing
 @testable import Rex
 @testable import WisprFlow
 
-/// An action with one setting of every kind, the way someone would write it in ~/.fragments/actions.
 private struct Remind: RunAction {
     static let name = "Remind"
     static let chord: Chord = "cmd+control+return"
@@ -24,7 +23,6 @@ private let sample = Fragment(
     id: "20261111-090000-00ff", createdAt: Date(timeIntervalSince1970: 1_800_000_000), text: "buy stamps",
     action: "remind")
 
-/// Answers one verb as the Remind program would, with `input` on its stdin.
 private func respond(
     _ verb: String?, _ input: ActionInput? = nil, perform: (Remind, Fragment) throws -> Void = { _, _ in }
 ) throws -> Data? {
@@ -37,8 +35,6 @@ private func respond(
         })
 }
 
-/// A launch action, the way someone would write one: it starts a session and can come back to it. It writes neither
-/// retitle nor titles.
 private struct Ticket: LaunchAction {
     static let name = "Ticket"
     static let chord: Chord = "cmd+t"
@@ -61,7 +57,6 @@ private func launchTitles(_ fragments: [Fragment]) throws -> Data? {
     try launched("titles", fragments, as: Ticket.self)
 }
 
-/// Answers a verb for every fragment at once, as `A`'s program would; `emit` gets each line `watch` prints.
 private func launched<A: LaunchAction>(
     _ verb: String, _ fragments: [Fragment], as action: A.Type, emit: @escaping @Sendable (Data) -> Void = { _ in }
 ) throws -> Data? {
@@ -73,7 +68,6 @@ private func launched<A: LaunchAction>(
         }, emit: emit, perform: { action, verb, fragment in try ActionProgram.launch(action, verb, fragment) })
 }
 
-/// A launch that can only be asked, the way a reminder would be: due ones need you.
 private struct Chore: ReportsState {
     static let name = "Chore"
     static let chord: Chord = "cmd+j"
@@ -85,7 +79,6 @@ private struct Chore: ReportsState {
     }
 }
 
-/// A launch that tells: it reports every fragment working, then takes the first one's report back.
 private struct Pager: WatchesState {
     static let name = "Pager"
     static let chord: Chord = "cmd+p"
@@ -98,7 +91,6 @@ private struct Pager: WatchesState {
     }
 }
 
-/// What `watch` prints before it returns or throws, as a program's stdout would hold it.
 private func watched<A: LaunchAction>(_ fragments: [Fragment], as action: A.Type) throws -> String {
     let url = FileManager.default.temporaryDirectory.appending(path: "watch-\(UUID().uuidString)")
     _ = FileManager.default.createFile(atPath: url.path, contents: nil)
@@ -158,7 +150,7 @@ private struct Listen: DictationTool {
         #expect(manifest.name == "Remind")
         #expect(manifest.chord == "cmd+control+return")
         #expect(manifest.type == "run")
-        #expect(manifest.icon == "bolt")  // Remind names no icon, so it gets its kind's
+        #expect(manifest.icon == "bolt", "Remind names no icon, so it gets its kind's")
         #expect(
             manifest.settings == [
                 SettingSpec(key: "folder", label: "Project folder", kind: .folder, defaultValue: "~/code"),
@@ -174,7 +166,6 @@ private struct Listen: DictationTool {
         #expect(manifest == ActionProgram.manifest(of: Remind.self, type: .run))
     }
 
-    /// Stored values fill the properties; anything not stored keeps the default the action declares.
     @Test func startFillsTheSettingsAndPassesTheFragment() throws {
         let input = ActionInput(
             fragment: sample, settings: ["model": "opus", "notify": "true", "folder": "~/elsewhere", "gone": "x"])
@@ -229,7 +220,6 @@ private struct Listen: DictationTool {
         #expect(remind.startBringsAppForward == nil)
     }
 
-    /// Attach gets the session and prints the one to keep in its place.
     @Test func attachGetsTheSessionBackAndPrintsTheOneToKeep() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -239,8 +229,7 @@ private struct Listen: DictationTool {
                 == Session(id: "T-7 again", folder: "/work"))
     }
 
-    /// One run answers for every fragment; an action that doesn't write titles says nothing about any of them.
-    @Test func titlesAnswerForEveryFragmentAtOnce() throws {
+    @Test func titlesSayNothingAboutAnyFragmentUnlessTheActionWritesThem() throws {
         var started = sample
         started.session = Session(id: "T-7")
         let output = try #require(try launchTitles([started, sample]))
@@ -248,8 +237,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try respond("titles", ActionInput(fragment: sample)) }
     }
 
-    /// The manifest says who reports and how, so Fragments asks only those that answer and watches only those that
-    /// tell.
     @Test func theManifestSaysHowAnActionReports() {
         #expect(ActionProgram.manifest(of: Chore.self, type: .launch).reports == "asked")
         #expect(ActionProgram.manifest(of: Pager.self, type: .launch).reports == "told")
@@ -269,7 +256,6 @@ private struct Listen: DictationTool {
                 ]))
     }
 
-    /// Watch prints a line at each report, and nothing once it returns.
     @Test func watchPrintsALineAtEachReport() throws {
         var other = sample
         other.id = "20261111-090000-00fe"
@@ -282,7 +268,6 @@ private struct Listen: DictationTool {
                 """)
     }
 
-    /// One that doesn't report says so, rather than answering with nothing.
     @Test func anActionThatDoesNotReportRefusesStatesAndWatch() {
         #expect(throws: ActionProgram.Failure.self) { try launched("states", [sample], as: Ticket.self) }
         #expect(throws: ActionProgram.Failure.self) { try launched("watch", [sample], as: Ticket.self) }
@@ -290,7 +275,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try respond("states", ActionInput(fragment: sample)) }
     }
 
-    /// A state, a because, and a report taken back all survive the wire.
     @Test func reportsSurviveTheWire() throws {
         let result = StatesResult(states: ["a": Report(.needsYou, because: "asking to run ls"), "b": nil])
         let data = try ActionWire.encoder.encode(result)
@@ -300,15 +284,14 @@ private struct Listen: DictationTool {
         #expect(try ActionWire.decoder.decode(StatesResult.self, from: data) == result)
     }
 
-    /// Null means "no title" and an absent id means "can't tell": both survive the wire.
     @Test func noTitleAndUnknownStayApartOnTheWire() throws {
         let result = TitlesResult(titles: ["a": "Login bug", "b": nil])
         let data = try ActionWire.encoder.encode(result)
         #expect(String(decoding: data, as: UTF8.self) == #"{"titles":{"a":"Login bug","b":null}}"#)
         let decoded = try ActionWire.decoder.decode(TitlesResult.self, from: data)
         #expect(decoded == result)
-        #expect(decoded.titles["c"] == nil)
-        #expect(decoded.titles["b"] == .some(nil))
+        #expect(decoded.titles["c"] == nil, "an absent id means can't tell")
+        #expect(decoded.titles["b"] == .some(nil), "null means no title")
     }
 
     @Test func attachWithoutASessionSaysSo() {
@@ -317,7 +300,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try launch("end", sample) }
     }
 
-    /// Ticket writes neither retitle nor end: it still compiles, and each does nothing.
     @Test func retitleAndEndDoNothingUnlessTheActionWritesThem() throws {
         var started = sample
         started.session = Session(id: "T-7")
@@ -326,7 +308,6 @@ private struct Listen: DictationTool {
         #expect(throws: ActionProgram.Failure.self) { try respond("end", ActionInput(fragment: started)) }
     }
 
-    /// Open and run actions hand the thought off; there is nothing to come back to.
     @Test func onlyALaunchActionAttaches() {
         #expect(throws: ActionProgram.Failure.self) { try respond("attach", ActionInput(fragment: sample)) }
     }
@@ -337,14 +318,12 @@ private struct Listen: DictationTool {
         #expect(try ActionWire.decoder.decode(ActionInput.self, from: data) == input)
     }
 
-    /// `+`, `&` and `?` would each change the text under one query decoder or another if left bare.
     @Test func queryEscapingLeavesOnlyUnreservedCharacters() {
         #expect("1+1 & \"why\"?\n— caf\u{E9}".queryEscaped == "1%2B1%20%26%20%22why%22%3F%0A%E2%80%94%20caf%C3%A9")
         #expect("a-b_c.d~e".queryEscaped == "a-b_c.d~e")
     }
 }
 
-/// A folder standing in for Claude's IndexedDB: each file is written as given, bytes and all.
 private func claudeCache(_ files: [String: Data]) throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(path: "claude-cache-\(UUID())")
     for (name, data) in files {
@@ -357,6 +336,10 @@ private func claudeCache(_ files: [String: Data]) throws -> URL {
 
 private func bytes(_ parts: String...) -> Data {
     Data(parts.joined().utf8)
+}
+
+private func lengthPrefixed(_ id: String) -> String {
+    "\"" + String(Unicode.Scalar(UInt8(id.utf8.count))) + id
 }
 
 @Suite struct CoworkTests {
@@ -384,47 +367,44 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Cowork.task("cse_01AA").absoluteString == "claude://claude.ai/cowork/cse_01AA")
     }
 
-    /// Shaped like Claude's cache on 2026-11-17: an id as a length-prefixed string (`"`, 28, the id, then the next
-    /// field's type letter), a hundred-odd bytes from the prompt the task began with.
     @Test func aTaskIsFoundByItsOpeningWordsNearestFirst() throws {
         let filler = String(repeating: "\u{1}x", count: 60)
         let first = "Draft the Q2 update for Arbor, then the deck"
         let cache = try claudeCache([
             "leveldb/000507.log": bytes(
-                "\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAN", filler, first, filler,
+                lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "N", filler, first, filler,
                 "e:cse_01BBBBBBBBBBBBBBBBBBBBBB\"", filler, "buy stamps on the way home"),
-            "blob/a7/8f/8fea": bytes(String(repeating: filler, count: 9), "the end"),
+            "blob/a7/8f/8fea": bytes(
+                lengthPrefixed("cse_01CCCCCCCCCCCCCCCCCCCCCC"), "N", String(repeating: filler, count: 9), "the end"),
         ])
         #expect(Cowork.taskID(startingWith: first + "\nmore", in: cache) == "cse_01AAAAAAAAAAAAAAAAAAAAAA")
         #expect(Cowork.taskID(startingWith: "buy stamps on the way home", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
         #expect(Cowork.taskID(startingWith: "never sent", in: cache) == nil)
-        #expect(Cowork.taskID(startingWith: "the end", in: cache) == nil)  // no id within 1 KB
+        #expect(Cowork.taskID(startingWith: "the end", in: cache) == nil, "no id within 1 KB")
         #expect(Cowork.taskID(startingWith: "  \n", in: cache) == nil)
     }
 
-    /// A prompt kept as two-byte text, or as JSON that escapes its quotes, is still found by its opening words.
     @Test func aTaskIsFoundWhateverTheEncoding() throws {
-        var twoByte = Data("\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAA".utf8)
+        var twoByte = Data(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA").utf8)
         twoByte.append("Café — the Q4 invoice".data(using: .utf16LittleEndian)!)
         let cache = try claudeCache([
             "a": twoByte, "b": bytes(#"{"id":"cse_01BBBBBBBBBBBBBBBBBBBBBB","prompt":"Ask \"Arbor\" why"}"#),
+            "c": bytes(#"{"id":"cse_01CCCCCCCCCCCCCCCCCCCCCC","prompt":"Split C:\\Users in two"}"#),
         ])
         #expect(Cowork.taskID(startingWith: "Café — the Q4 invoice", in: cache) == "cse_01AAAAAAAAAAAAAAAAAAAAAA")
         #expect(Cowork.taskID(startingWith: "Ask \"Arbor\" why", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
+        #expect(Cowork.taskID(startingWith: #"Split C:\Users in two"#, in: cache) == "cse_01CCCCCCCCCCCCCCCCCCCCCC")
     }
 
-    /// The length byte caps an id the next field's letter follows; a JSON id ends at its quote; a stub is no id.
     @Test func idsAreReadWholeAndNoFurther() {
-        let ids = Cowork.taskIDs(
-            in: bytes("cse_short \"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAN \"cse_01BBBBBBBBBBBBBBBBBBBBBB\" cse_"))
+        let cache = bytes(
+            "cse_short ", lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "N \"cse_01BBBBBBBBBBBBBBBBBBBBBB\" cse_")
+        let ids = Cowork.taskIDs(in: cache)
         #expect(ids.map(\.id) == ["cse_01AAAAAAAAAAAAAAAAAAAAAA", "cse_01BBBBBBBBBBBBBBBBBBBBBB"])
         #expect(ids.first?.at == 12)
     }
 }
 
-/// Cowork against a stand-in `open` (`FRAGMENTS_OPEN`) that logs each link, and a stand-in cache
-/// (`FRAGMENTS_CLAUDE_CACHE`), both named in the environment Cowork is handed. Never the process's: a `setenv` while
-/// another test starts a process can make that start fail.
 @Suite struct CoworkLaunchTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "cowork-test-\(UUID())")
     private var opened: [String] {
@@ -448,22 +428,20 @@ private func bytes(_ parts: String...) -> Data {
         #expect(opened == ["-g claude://cowork/new?q=buy%20stamps"])
     }
 
-    /// Sent since: found by its opening words, opened, and handed back to be kept.
     @Test func attachFindsTheSentTaskAndHandsItBack() throws {
-        let cowork = try cowork(cache: ["log": bytes("\"\u{1c}cse_01AAAAAAAAAAAAAAAAAAAAAAS\u{4}", "buy stamps")])
+        let cowork = try cowork(
+            cache: ["log": bytes(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "S\u{4}", "buy stamps")])
         let kept = try cowork.attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "cse_01AAAAAAAAAAAAAAAAAAAAAA"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
     }
 
-    /// A known task opens straight away, with no look in the cache.
     @Test func attachOpensAKnownTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(kept == Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
     }
 
-    /// Never sent, or no longer cached: the thought opens as a draft again, and stays one.
     @Test func attachOpensTheDraftAgainWhenClaudeHasNoTask() throws {
         let kept = try cowork().attach(sample, to: Session(id: "draft"))
         #expect(kept == Session(id: "draft"))
@@ -471,16 +449,10 @@ private func bytes(_ parts: String...) -> Data {
     }
 }
 
-/// Rex against a stand-in `rex` (`FRAGMENTS_REX`) that logs what it was asked and answers like Rex Beta 1925, named in
-/// the environment Rex is handed, never the process's (see `CoworkLaunchTests`).
 @Suite struct RexTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: "rex-test-\(UUID())")
     private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
 
-    /// `alive` makes `session inspect` find the session; `select-fails` makes Rex refuse everything else (show, rename,
-    /// kill, naming's setup); `ls-fails` makes `session ls` fail; `named` makes `skill status` say your agents name
-    /// their sessions. `session ls` prints the file `sessions`, `block ls -s S` the file `blocks-S` (no file: no such
-    /// session), `block call -s S -b B` the file `status-S-B`, and `events` the file `events`.
     private func rex(settings: [String: String] = [:], _ flags: String...) throws -> Rex {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for flag in flags { FileManager.default.createFile(atPath: folder.appending(path: flag).path, contents: nil) }
@@ -507,8 +479,6 @@ private func bytes(_ parts: String...) -> Data {
         return rex
     }
 
-    /// Three settings: where the session runs, what runs in it, and whether agents name their sessions. The agent's
-    /// model, effort and permissions are its own settings.
     @Test func rexIsALaunchActionOnCommandShiftReturnThatRunsYourCommand() {
         let manifest = ActionProgram.manifest(of: Rex.self, type: .launch)
         #expect(manifest.name == "Rex")
@@ -527,7 +497,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(manifest.settings[2].defaultValue == "true")
     }
 
-    /// Your command as you wrote it, flags and all; the thought after `--` as one argument, exactly as typed.
     @Test func theScriptRunsYourCommandOnTheThoughtInTheFolderThenKeepsAShell() {
         let script = Rex.script(
             folder: "/Code/it's here", command: "claude --model opus", thought: "--fix it's\nbroken", path: "/a b")
@@ -541,7 +510,6 @@ private func bytes(_ parts: String...) -> Data {
                 """)
     }
 
-    /// The session is Rex's, and all the fragment keeps. What runs in it is Claude Code unless you say otherwise.
     @Test func startOpensASessionNamedAfterTheFragmentAndShowsIt() throws {
         let session = try rex(settings: ["folder": folder.path], "named").start(sample)
         #expect(session == Session(id: "session:new", folder: folder.path))
@@ -551,34 +519,37 @@ private func bytes(_ parts: String...) -> Data {
         #expect(calls.suffix(2) == ["client list --json", "-C client:app do session.select session_id=session:new"])
     }
 
-    /// Your command, read by the shell as you wrote it: another agent, or Claude Code with flags of its own.
+    @Test func startHandsBackASessionRexWontRename() throws {
+        var titled = sample
+        titled.title = "Login bug"
+        let session = try rex("select-fails").start(titled)
+        #expect(session.id == "session:new")
+        #expect(log.contains("session rename -- session:new Login bug"))
+    }
+
     @Test func startRunsTheCommandYouSet() throws {
         try _ = rex(settings: ["folder": folder.path, "command": "codex --model o3"], "named").start(sample)
         #expect(log.contains("\ncodex --model o3 -- 'buy stamps'\n"))
         #expect(!log.contains("\nclaude "))
     }
 
-    /// Rex's own setup has your agents name their sessions: run before a session starts while Rex says it isn't done.
     @Test func startHasRexSetUpSessionNamingUntilItIsDone() throws {
         try _ = rex(settings: ["folder": folder.path]).start(sample)
         #expect(log.hasPrefix("skill status --json\nskill setup --session-naming\nnew frag-20261111-090000-00ff "))
     }
 
-    /// Off, Rex isn't asked about naming at all.
     @Test func withNamingOffRexIsNotAskedAboutIt() throws {
         try _ = rex(settings: ["folder": folder.path, "naming": "false"]).start(sample)
         #expect(log.hasPrefix("new frag-20261111-090000-00ff "))
         #expect(!log.contains("skill"))
     }
 
-    /// Naming is a nicety: a Rex that can't set it up still starts the session.
     @Test func aRexThatCantSetUpNamingStillStartsTheSession() throws {
         let session = try rex(settings: ["folder": folder.path], "select-fails").start(sample)
         #expect(session.id == "session:new")
         #expect(log.contains("skill setup --session-naming\nnew frag-20261111-090000-00ff "))
     }
 
-    /// Done only when Rex says so; anything else, an older Rex's error included, runs the setup again.
     @Test func namingIsDoneOnlyWhenRexSaysSo() {
         #expect(Rex.namesSessions(in: #"{"agents": ["claude"], "session_naming": true}"#))
         #expect(Rex.namesSessions(in: #"{"session_naming":true}"#))
@@ -586,10 +557,9 @@ private func bytes(_ parts: String...) -> Data {
         #expect(!Rex.namesSessions(in: "error: unrecognized subcommand 'skill'"))
     }
 
-    /// A fragment from before Fragments kept Rex's id kept Claude's conversation as its session: found by the name it
-    /// was started under, and handed back in the new shape.
     @Test func attachShowsTheSessionWhileItIsAlive() throws {
-        let kept = try rex("alive").attach(sample, to: Session(id: "sid", folder: "/p"))
+        let fromBeforeResume = Session(id: "sid", folder: "/p")
+        let kept = try rex("alive").attach(sample, to: fromBeforeResume)
         #expect(
             log.split(separator: "\n") == [
                 "session inspect --json -- frag-20261111-090000-00ff", "client list --json",
@@ -598,15 +568,12 @@ private func bytes(_ parts: String...) -> Data {
         #expect(kept == Session(id: "session:alive", folder: "/p"))
     }
 
-    /// By Rex's id first, so a session renamed in Rex is still found. A Claude conversation kept beside it, from when
-    /// this action resumed conversations itself, is left behind.
     @Test func attachFindsTheSessionByRexsIdWhateverItIsCalled() throws {
         let kept = try rex("alive").attach(sample, to: Session(id: "session:started", resume: "sid"))
         #expect(log.hasPrefix("session inspect --json -- session:started\nclient list --json\n"))
         #expect(kept == Session(id: "session:alive"))
     }
 
-    /// Gone (closed in Rex): a new session starts the thought again, and its id is handed back to be kept.
     @Test func attachStartsTheThoughtAgainWhenTheSessionIsGone() throws {
         let kept = try rex("named").attach(sample, to: Session(id: "session:gone", folder: folder.path))
         #expect(
@@ -618,14 +585,12 @@ private func bytes(_ parts: String...) -> Data {
         #expect(kept == Session(id: "session:new", folder: folder.path))
     }
 
-    /// The session it opened is open whether or not Rex will show it, so the fragment keeps it.
     @Test func aSessionOpenedAgainIsKeptWhenRexWontShowIt() throws {
         let kept = try rex("select-fails").attach(sample, to: Session(id: "session:gone"))
         #expect(kept.id == "session:new")
     }
 
-    /// Opened again, a titled fragment's session takes the title by a rename, so one that starts with a dash is safe.
-    @Test func aSessionOpenedAgainTakesTheTitle() throws {
+    @Test func aSessionOpenedAgainTakesTheTitleEvenOneThatStartsWithADash() throws {
         var titled = sample
         titled.title = "-fix it's broken"
         try _ = rex().attach(titled, to: Session(id: "sid", folder: folder.path))
@@ -634,6 +599,7 @@ private func bytes(_ parts: String...) -> Data {
             calls.prefix(2) == [
                 "session inspect --json -- -fix it's broken", "session inspect --json -- frag-20261111-090000-00ff",
             ])
+        #expect(calls.first { $0.hasPrefix("new ") }?.hasPrefix("new frag-20261111-090000-00ff --cwd ") == true)
         #expect(calls.contains("session rename -- session:new -fix it's broken"))
     }
 
@@ -649,7 +615,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(log.hasSuffix("session rename -- session:alive frag-20261111-090000-00ff\n"))
     }
 
-    /// Nothing running: nothing to rename. Attach opens it again under the new title.
     @Test func retitleLeavesASessionThatIsGone() throws {
         var titled = sample
         titled.title = "Login bug"
@@ -658,7 +623,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(!log.contains("new "))
     }
 
-    /// The session ↩ would show is the one that closes: found by Rex's id, killed by it.
     @Test func endClosesTheRunningSession() throws {
         try rex("alive").end(sample, in: Session(id: "session:started"))
         #expect(
@@ -667,7 +631,6 @@ private func bytes(_ parts: String...) -> Data {
             ])
     }
 
-    /// Nothing running (closed): nothing to close, and nothing is opened to close it.
     @Test func endLeavesASessionThatIsGone() throws {
         try rex().end(sample, in: Session(id: "session:gone"))
         #expect(!log.contains("kill"))
@@ -679,8 +642,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(throws: Rex.Problem.self) { try rex.end(sample, in: Session(id: "session:started")) }
     }
 
-    /// One `rex session ls` answers for every fragment. A name of its own is the title, `frag-<id>` is none, and a
-    /// session Rex doesn't list or a fragment from before Fragments kept Rex's id says nothing.
     @Test func titlesAreTheNamesRexListsNow() throws {
         let rex = try rex()
         try """
@@ -700,7 +661,7 @@ private func bytes(_ parts: String...) -> Data {
             launched("z", Session(id: "sid")),
         ])
         #expect(titles == ["x": "Renamed in Rex", "20261111-090000-00ff": nil])
-        #expect(log == "session ls --json\n")
+        #expect(log == "session ls --json\n", "one session ls answers for every fragment")
     }
 
     @Test func titlesSayNothingWhenRexIsntAnswering() throws {
@@ -723,7 +684,32 @@ private func bytes(_ parts: String...) -> Data {
         }
     }
 
-    /// Claude's program status as the row shows it: blocked and failed need you, with Claude's words or the kind's.
+    @Test func theSessionIdIsFoundInWhateverRexPrintsAroundIt() {
+        let output =
+            "{zprofile says hi}\n" + #"{"ok": true, "session_id" : "S-1", "label": "frag-1"}"# + "\n{bye}\n"
+        #expect(Rex.sessionID(in: output) == "S-1")
+        #expect(Rex.sessionID(in: "no session here") == nil)
+    }
+
+    @Test func theAppClientIsTheConnectedApp() {
+        let output = """
+            zprofile says hi
+            {"clients": [
+              {"client_id": "cli", "connection_state": "connected", "info": {"kind": "cli"}},
+              {"client_id": "old", "connection_state": "disconnected", "info": {"kind": "app"}},
+              {"client_id": "app", "connection_state": "connected", "info": {"kind": "app"}}
+            ]}
+            """
+        #expect(Rex.appClientID(in: output) == "app")
+        #expect(Rex.appClientID(in: #"{"clients": []}"#) == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func rexsOutputIsReadWhileItRunsSoAFullPipeCantStallIt() throws {
+        let result = try Rex.run(["sh", "-c", "yes | head -c 200000"])
+        #expect(result.status == 0)
+        #expect(result.output.utf8.count == 200_000)
+    }
+
     @Test func aProgramStatusBecomesAReport() {
         #expect(Rex.report(["state": "working", "msg": "Reading files"]) == Report(.working, because: "Reading files"))
         #expect(
@@ -743,8 +729,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Rex.report(["state": "asleep"]) == nil)
     }
 
-    /// The root record speaks for the block: a sub-agent's or a background shell's is Claude's own business. Claude's
-    /// block is the session's first.
     @Test func theRootRecordOfTheFirstBlockIsWhereClaudeStands() {
         let records = #"{"records": [{"id": "a1b2", "state": "working"}, {"state": "blocked", "kind": "question"}]}"#
         #expect(Rex.state(in: records) == Report(.needsYou, because: "asking a question"))
@@ -754,7 +738,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Rex.firstBlock(in: "no server") == nil)
     }
 
-    /// The event lines that matter: the root's status changing or going, a block closing, a session going.
     @Test func eventLinesThatChangeWhereAProgramStands() {
         func status(_ name: String, _ payload: String) -> String {
             #"{"type":"session_event","payload":{"session_id":"session:a","event":{"type":"block_event","payload":"#
@@ -784,9 +767,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(Rex.change(in: "rex: lost the server") == nil)
     }
 
-    /// Where each session stands first, as one report, then each change to the agent's block as Rex announces it,
-    /// until Rex's event stream ends, which ends the watch with a reason. A session Rex doesn't know, or one saved
-    /// before Rex's id was kept, has nothing to say.
     @Test func watchReportsEachSessionThenFollowsRexsEvents() throws {
         let rex = try rex()
         func launched(_ number: Int, _ session: Session) -> Fragment {
@@ -950,7 +930,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.first?.program == URL(filePath: "/cache/yours/cowork/action"))
     }
 
-    /// Two actions that are on can't share a chord: the earlier keeps it and the later says why it is off.
     @Test func aChordClashTurnsTheLaterActionOffWithTheReason() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+control+return"), found("standup", chord: "cmd+control+return")],
@@ -959,7 +938,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions[1].problem == "Remind uses ⌘⌃↩.")
     }
 
-    /// Only a launch reports, and only in a way this Fragments knows; anything else is read as not reporting.
     @Test func aLaunchSaysWhetherItIsAskedOrTells() {
         func reporting(_ id: String, chord: String, type: String = "launch", reports: String?) -> FoundAction {
             FoundAction(
@@ -1046,8 +1024,6 @@ private func bytes(_ parts: String...) -> Data {
         #expect(actions.first?.problem == nil)
     }
 
-    /// An action is drawn with the icon it names; a manifest from before icons gets its kind's, and one still
-    /// building gets a run's bolt.
     @Test func anActionsIconIsItsOwnElseItsKinds() {
         var named = found("rex", type: "launch")
         named.build = .built(Manifest(name: "Rex", chord: "cmd+r", type: "launch", icon: "terminal"))
@@ -1094,14 +1070,13 @@ private func bytes(_ parts: String...) -> Data {
         #expect(verbs.allSatisfy { byID["run"]?.appToBringForward(after: $0) == nil })
     }
 
-    /// The Actions view records a new chord only when nobody else has it.
     @Test func aChordsOwnerIsAReservedNameOrAnotherActionThatIsOn() {
         let actions = ActionCatalog.resolve(
             [found("remind", chord: "cmd+r"), found("standup", chord: "cmd+u")],
             choices: ["standup": ActionChoice(on: false)])
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+r")!, among: actions, except: "standup") == "Remind")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+r")!, among: actions, except: "remind") == nil)
-        #expect(ActionCatalog.owner(of: KeyCombo("cmd+u")!, among: actions, except: "remind") == nil)  // off
+        #expect(ActionCatalog.owner(of: KeyCombo("cmd+u")!, among: actions, except: "remind") == nil, "standup is off")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+k")!, among: actions, except: "remind") == "the kickoff list")
         #expect(ActionCatalog.owner(of: KeyCombo("cmd+return")!, among: actions, except: "remind") == "keep")
     }
@@ -1150,7 +1125,6 @@ private func bytes(_ parts: String...) -> Data {
             ])
     }
 
-    /// Any change to the compiler, the library or the action's own source means a rebuild.
     @Test func theStampChangesWithAnythingTheProgramIsBuiltFrom() {
         let stamp = ActionBuild.stamp(compiler: "swift 6.0", sources: ["lib", "action"])
         #expect(stamp == ActionBuild.stamp(compiler: "swift 6.0", sources: ["lib", "action"]))
@@ -1181,5 +1155,11 @@ private func bytes(_ parts: String...) -> Data {
         #expect(ActionBuild.manifest(in: output) == Manifest(name: "Remind", chord: "cmd+r", type: "run"))
         #expect(ActionBuild.manifest(in: "error: no such file") == nil)
         #expect(ActionBuild.manifest(in: "{not json}") == nil)
+    }
+
+    @Test func titlesAreReadThroughLoginShellNoise() {
+        let output = "zprofile says hi\n" + #"{"titles":{"a":"Login bug","b":null}}"# + "\n"
+        #expect(ActionBuild.titles(in: output) == ["a": "Login bug", "b": nil])
+        #expect(ActionBuild.titles(in: "no json here") == nil)
     }
 }

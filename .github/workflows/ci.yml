@@ -1,18 +1,3 @@
-# The definition of done, run where the local toolchain can't: on every PR and on main.
-#
-# Laid out so a run takes as long as its slowest piece, every check answers as soon as it can, and the next check
-# costs no time to add:
-#   - Every check is a job of its own and starts as soon as what it needs is there.
-#   - What several jobs need is made once and handed down (.github/actions/hand-down and pick-up): the app with its
-#     UI tests (build). What only one job needs, that job makes: a hand-over costs a job's start.
-#   - What is the same from one run to the next is kept under a name made from what it was made from: the actions the
-#     app compiled, the base's pictures, how long each UI test took. Main keeps its build folders too, so a PR's builds
-#     rebuild only what it changed (.github/actions/kept-build).
-# GitHub runs five Mac jobs at once for this account, so no moment of a run asks for more than five, and each job's
-# time limit is well past its slowest run: a job that hangs gives its Mac back in minutes, not GitHub's six hours.
-# `ui`, which only gathers what the UI Macs made, runs on a Mac too: GitHub starts a Mac in two seconds and an ubuntu
-# runner in five to twenty, and the run waits on it. `report` starts with the run instead, on ubuntu, and watches for
-# the one thing it sends: a job that waits for a whole job to end waits for its last steps and its own start too.
 name: ci
 on:
   pull_request:
@@ -20,24 +5,19 @@ on:
     branches: [main]
 concurrency:
   group: ci-${{ github.ref }}
-  # A push to a PR makes the checks still running on it moot. A run on main keeps what the PRs after it start from
-  # (build folders, base pictures), so it always finishes.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  UI_MACS: 4 # the Macs the UI tests are split over: with the renders job beside them, the five
+  UI_MACS: 4
 jobs:
   lint:
-    # What needs nothing built: format and lint, and the tests of renders/ and ci/. Done in seconds, so a file
-    # lint rejects or a broken script is known before anything has compiled.
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: bin/ci format lint renders-tests ci-tests
+      - run: bin/ci format lint comments renders-tests ci-tests
 
   core:
-    # FragmentsCore's tests. Like lint, done well before the UI Macs need its Mac.
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -55,15 +35,12 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   build:
-    # The app and its UI tests, built once for every Mac that runs some of them, and the tests split between those
-    # Macs by how long each took last time (ci/shards.rb).
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}
     steps:
-      # actool's first run on a fresh Mac takes four seconds, and the build asks for it before anything else.
-      - name: Start actool
+      - name: Start actool before the build needs it
         run: nohup xcrun actool --version > /dev/null 2>&1 &
       - uses: actions/checkout@v4
       - name: Fetch how long each UI test took last time
@@ -85,18 +62,15 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm/manifests
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'FragmentsUITests/**', 'project.yml', 'bin/ci') }}
       - uses: ./.github/actions/xcodegen
-      # Xcode keeps what it read of FragmentsCore's manifest under a name made from the whole environment, and GitHub
-      # changes its variables every step: in the few that stay put, the kept one is found.
-      - run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
-      # The UI Macs run without a checkout, so what they need of the repository goes down with the app: bin/ci and
-      # ci/ to run the tests, and what .github/actions/compiled-actions names the app's compiled actions by.
-      - uses: ./.github/actions/hand-down
+      - name: Build the app and its UI tests, in an environment that stays put so Xcode reuses its kept manifest
+        run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bin/ci xcodegen mtimes ui-build
+      - name: Hand down the app, with what the UI Macs need of the repository
+        uses: ./.github/actions/hand-down
         with:
           name: app
           path: >-
             build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions FragmentsCore/Actions
             FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction fixtures/actions fixtures/dictation
-      # After the hand-down, and on main only: the UI Macs wait for this job to end.
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
@@ -104,12 +78,9 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   ui-tests:
-    # The app itself, driven: XCUITests press real keys. A Mac has one keyboard and one app in front, so it runs one
-    # test at a time, and each Mac takes a share. The last Mac runs every test the others weren't given, so a test
-    # is never left out.
     name: ui tests ${{ matrix.mac.name }}
     needs: build
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -118,10 +89,6 @@ jobs:
       matrix:
         mac: ${{ fromJSON(needs.build.outputs.macs) }}
     steps:
-      # A fresh Mac's first Swift compile takes nine seconds and its second half of one, and the tests add actions the
-      # app compiles while they wait. So the Mac starts its first one now, and it is done before the first test.
-      # XCUITest synthesizes key presses, and on a runner nobody is there to approve that: automation mode is let in
-      # without asking, which takes a few seconds the Mac can spend fetching the app.
       - name: Start this Mac's first compile, and let XCUITest press keys
         run: |
           cd "$RUNNER_TEMP"
@@ -129,9 +96,8 @@ jobs:
           nohup xcrun swiftc -O -parse-as-library -o first First.swift > first.log 2>&1 &
           nohup sh -c 'sudo automationmodetool enable-automationmode-without-authentication; echo $? > automation.status' \
             > automation.log 2>&1 &
-      # No checkout: the app comes with what this Mac needs of the repository (see build), fetched and unpacked here
-      # because the actions that would do it are among the files it brings.
-      - uses: actions/download-artifact@v4
+      - name: Fetch the app and the files it brings, as this job has no checkout
+        uses: actions/download-artifact@v4
         with:
           name: app
           path: tmp
@@ -157,12 +123,9 @@ jobs:
           retention-days: 1
 
   ui:
-    # One place that says whether the UI tests passed: every Mac's did, and between them the Macs ran every test in
-    # the test files once. It keeps how long each takes, for the next run's split, and gathers the failed Macs' result
-    # bundles into one artifact: gh run download <run id> -n ui-test-results.
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
@@ -182,7 +145,6 @@ jobs:
           path: tmp/ui-times.txt
           key: ui-times-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ui-times-
-      # A Mac's first test also paid for that Mac's first launch of the app (ci/shards.rb weights).
       - name: Weigh each test for the next run's split
         run: |
           ruby ci/shards.rb weights tmp/ui-times.txt tmp/ui-times/*/ui-times.txt > tmp/weights.txt
@@ -197,28 +159,21 @@ jobs:
         with:
           name: ui-test-results
           pattern: ui-test-results-*
-          separate-directories: true # every Mac's bundle has the same name
+          separate-directories: true
           delete-merged: true
 
   renders:
-    # bin/renders draws every screen from fixtures/, fails when a branch of view code ran for no picture, and on a PR
-    # holds each picture against the base's: no change, changed, net new or removed. The pictures, the answers and
-    # the variant map are an artifact, so an agent without a Mac sees the real screens too:
-    # gh run download <run id> -n renders.
-    #
-    # It builds its own app, to count every region of code that runs: no other job needs that build.
-    runs-on: macos-latest # swap for a Blacksmith macOS runner label here
+    runs-on: macos-latest
     timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
     steps:
-      # actool's first run on a fresh Mac takes four seconds, and the build asks for it before anything else.
-      - name: Start actool
+      - name: Start actool before the build needs it
         run: nohup xcrun actool --version > /dev/null 2>&1 &
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2 # a PR is checked out merged into its base: the base is that commit's first parent
+          fetch-depth: 2
       - id: actions
         uses: ./.github/actions/compiled-actions
       - id: kept
@@ -231,9 +186,6 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm/manifests
           sources: ${{ hashFiles('Fragments/**', 'FragmentsCore/**', 'project.yml', 'bin/renders') }}
       - uses: ./.github/actions/xcodegen
-      # The project first, so every file is timed by its contents before the build; bin/renders finds it as it was.
-      # Xcode keeps what it read of FragmentsCore's manifest under a name made from the whole environment, and GitHub
-      # changes its variables every step: in the few that stay put, the kept one is found.
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each
@@ -243,7 +195,6 @@ jobs:
         with:
           path: ${{ steps.kept.outputs.path }}
           key: ${{ steps.kept.outputs.key }}
-      # The tour waited for every action to compile, so the folder is whole. One that stopped early may not have.
       - name: Keep what the app compiled for the runs that follow
         if: ${{ steps.actions.outputs.kept != 'true' && hashFiles('tmp/renders/head/error.txt') == '' }}
         uses: actions/cache/save@v4
@@ -252,8 +203,6 @@ jobs:
           key: ${{ steps.actions.outputs.key }}
       - id: commit
         run: echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
-      # The base's run on main kept its pictures. When they aren't there (main's run hasn't got that far, or ran on
-      # another image), the base is built and toured here, and kept for this PR's next run.
       - name: Fetch the base's pictures
         id: base
         uses: ./.github/actions/base-pictures
@@ -261,8 +210,6 @@ jobs:
           of: ${{ github.event_name == 'pull_request' && steps.commit.outputs.base || github.sha }}
           fetch: ${{ github.event_name == 'pull_request' }}
           draw: ${{ github.event_name == 'pull_request' }}
-      # A tour that left a branch undrawn fails this step and still reports below: what it did draw matters more,
-      # not less, when something is missing.
       - name: Give every screen its answer and check that every branch of view code has a picture
         run: bin/renders report ${{ github.event_name == 'pull_request' && format('--against origin/{0}', github.base_ref) || '' }}
       - name: Make main's pictures the base of the PRs that follow
@@ -273,7 +220,6 @@ jobs:
         with:
           path: tmp/renders/base
           key: ${{ steps.base.outputs.key }}
-      # The report job waits for this artifact, by its name.
       - name: Keep the pictures, the answers and the variant map
         id: upload
         if: ${{ !cancelled() }}
@@ -290,9 +236,6 @@ jobs:
       - name: Show the variant map on the run's page
         if: ${{ !cancelled() && hashFiles('tmp/renders/variants.md') != '' }}
         run: cat tmp/renders/variants.md >> "$GITHUB_STEP_SUMMARY"
-      # People see the pictures in the PR's renders artifact, which the report job publishes, from the PR's Artifacts
-      # tab: this job's token can't find the artifact's own page, GitHub lists it no artifacts. A PR from a fork gets
-      # none. Agents download the files.
       - name: Name every screen under its answer in a PR comment
         if: ${{ !cancelled() && github.event_name == 'pull_request' && hashFiles('tmp/renders/summary.md') != '' }}
         env:
@@ -313,17 +256,9 @@ jobs:
           gh pr comment ${{ github.event.pull_request.number }} --body-file tmp/comment.md --edit-last --create-if-none
 
   report:
-    # The report goes on the PR as a pull request artifact: every screen's picture under its answer, tied to the
-    # commit. A job of its own because attaching pictures needs to write to the repository, and this one runs none of
-    # the PR's code: it only sends what the renders job made. A PR from a fork gets no token that can write, so there
-    # the comment's lists and the workflow artifact are the report.
-    #
-    # It doesn't wait for the renders job to end. It starts with the run, on ubuntu, where it takes none of the Macs,
-    # and picks the pictures up the moment renders keeps them: a job that `needs` renders would start only once renders
-    # had posted its comment, ended, and a Mac had started for this one.
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35 # past renders' own limit, which ends the wait
+    timeout-minutes: 35
     permissions:
       actions: read
       contents: write
@@ -333,10 +268,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh extension install github/gh-pr-artifact --pin v0.5.1
-      # The pictures the renders job of this run keeps (a re-run's, if renders ran again), the moment it keeps them. A
-      # look at the run's renders artifacts each second costs nothing while they haven't changed: GitHub doesn't count
-      # an answer of 304, not modified. The renders job itself, every ten: one that ended without keeping its pictures
-      # leaves nothing to report.
       - name: Wait for the renders job to keep its pictures
         id: renders
         env:
@@ -376,7 +307,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ steps.renders.outputs.artifact }}
-        # GitHub lists the artifact a moment before it serves the zip, and answers not found in that moment.
         run: |
           tries=1
           until gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > "$RUNNER_TEMP/renders.zip"; do
@@ -385,9 +315,6 @@ jobs:
             sleep 1
           done
           unzip -q "$RUNNER_TEMP/renders.zip" -d renders
-      # gh pr-artifact uploads what it attaches one picture after another, a second each. So each picture goes up the
-      # way it would send it (a grant to upload to this PR, then the picture), sixteen at once, and the report names
-      # each by where it went up, with nothing left to attach.
       - name: Upload the pictures, sixteen at once
         if: ${{ steps.renders.outputs.artifact != '' }}
         working-directory: renders/report
@@ -412,7 +339,7 @@ jobs:
           pictures=(*.png)
           touch ../uploaded.txt
           if [ ${#pictures[@]} -gt 0 ]; then
-            # shellcheck disable=SC2016 # the script xargs runs takes its picture as $1
+            # shellcheck disable=SC2016
             printf '%s\0' "${pictures[@]}" | xargs -0 -n 1 -P 16 bash -c 'set -eo pipefail; upload "$1"' upload \
               > ../uploaded.txt
           fi
@@ -426,7 +353,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.html_url }}
-          COMMIT: ${{ github.event.pull_request.head.sha }}
-        # The commit the pictures are of: by now the PR may have moved on to another.
+          PICTURED_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$COMMIT"
+          gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$PICTURED_COMMIT"

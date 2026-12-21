@@ -3,25 +3,18 @@ import FragmentsCore
 import Observation
 import UserNotifications
 
-/// Finds a release newer than this app, says so in a notification and puts it in place of this app. The menu offers
-/// `available`; the panel's update view installs it.
 @MainActor @Observable
 final class Updater {
     static let shared = Updater()
 
-    /// What the last check found newer than this app.
     private(set) var available: Update?
 
-    /// A file of GitHub's releases JSON to read in place of asking GitHub, from `FRAGMENTS_RELEASES` (renders). The
-    /// renders tour points it at another file here, never in the environment: a `setenv` while another thread starts a
-    /// process can make that start fail.
     var releases = ProcessInfo.processInfo.environment["FRAGMENTS_RELEASES"]
 
     private var current: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// Checks now and every 6 hours.
     func start() {
         Task {
             while true {
@@ -31,8 +24,6 @@ final class Updater {
         }
     }
 
-    /// Reads `releases` when there is one. Without it only a release build asks GitHub, so a build of your own never
-    /// offers to replace itself. Offline, or a refusal such as a rate limit, keeps what the last check found.
     func check() async {
         var answer: Data?
         if let path = releases {
@@ -53,8 +44,6 @@ final class Updater {
         if let available { await announce(available) }
     }
 
-    /// A notification, once per version; clicking it opens the update view (`AppDelegate`). macOS asks you to allow
-    /// notifications the first time there's one to show. Turned down, the menu's item still offers the update.
     private func announce(_ update: Update) async {
         guard !CommandLine.arguments.contains("--snapshot"),
             UserDefaults.standard.string(forKey: Prefs.announcedUpdate) != update.version
@@ -63,20 +52,17 @@ final class Updater {
         guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
         let content = UNMutableNotificationContent()
         content.title = "New version drop, \(update.version) is out!"
-        // One identifier, so a newer version's notification replaces an older one's.
-        guard
-            (try? await center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil)))
-                != nil
-        else { return }
+        let oneIDSoANewerUpdateReplacesTheOldNotice = "update"
+        let request = UNNotificationRequest(
+            identifier: oneIDSoANewerUpdateReplacesTheOldNotice, content: content, trigger: nil)
+        guard (try? await center.add(request)) != nil else { return }
         UserDefaults.standard.set(update.version, forKey: Prefs.announcedUpdate)
     }
 
-    /// Downloads the update, checks it's Fragments at that version, swaps it in and opens it on the list. Where this
-    /// copy can't be replaced, opens the release page instead.
     func install(_ update: Update, model: AppModel) {
         let app = Bundle.main.bundleURL
-        // Opened straight from Downloads, macOS runs a read-only copy of the app (App Translocation).
-        guard !app.path.contains("/AppTranslocation/"),
+        let isTranslocated = app.path.contains("/AppTranslocation/")
+        guard !isTranslocated,
             FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
         else {
             NSWorkspace.shared.open(update.page)
@@ -90,7 +76,7 @@ final class Updater {
                 let new = try await download(update, beside: app)
                 _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
                 let configuration = NSWorkspace.OpenConfiguration()
-                configuration.createsNewApplicationInstance = true  // this copy is still running
+                configuration.createsNewApplicationInstance = true
                 configuration.arguments = ["--list"]
                 _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
                 NSApp.terminate(nil)
@@ -100,17 +86,17 @@ final class Updater {
         }
     }
 
-    /// The new app, unzipped into a folder only you can write, on the same volume as this one so the swap is a rename.
-    /// A download Fragments makes itself carries no quarantine flag, so the new copy opens without Open Anyway.
     private func download(_ update: Update, beside app: URL) async throws -> URL {
-        let folder = try FileManager.default.url(
+        let folderOnTheAppsVolumeSoTheSwapIsARename = try FileManager.default.url(
             for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         let (zip, response) = try await URLSession.shared.download(from: update.zip)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw Problem("GitHub answered \(status).") }
-        let unzipped = await Task.detached { Shell.run(["/usr/bin/ditto", "-x", "-k", zip.path, folder.path]) }.value
+        let unzipped = await Task.detached {
+            Shell.run(["/usr/bin/ditto", "-x", "-k", zip.path, folderOnTheAppsVolumeSoTheSwapIsARename.path])
+        }.value
         guard unzipped.status == 0 else { throw Problem(unzipped.output) }
-        let new = folder.appending(path: "Fragments.app")
+        let new = folderOnTheAppsVolumeSoTheSwapIsARename.appending(path: "Fragments.app")
         let bundle = Bundle(url: new)
         guard bundle?.bundleIdentifier == Bundle.main.bundleIdentifier,
             bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == update.version

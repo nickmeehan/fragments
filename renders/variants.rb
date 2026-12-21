@@ -3,15 +3,15 @@
 require_relative "coverage"
 
 module Renders
-  # The variant map: each view, the branches it can take, and the pictures that drew each. Written from the tour's
-  # counters, so it says what was drawn, not what someone remembers drawing.
   module Variants
     SHOWN = 3
 
-    # The regions worth a line: a view's own functions and every branch in them. The closure a `VStack` or a
-    # `ForEach` takes is structure rather than a choice, so it is left out unless nothing drew it.
     def self.listed(coverage)
-      coverage.regions.select { |region| !region.entry || !region.drawn? || coverage.parent(region).nil? }
+      coverage.regions.reject { |region| drawn_closure?(coverage, region) }
+    end
+
+    def self.drawn_closure?(coverage, region)
+      region.whole_function && region.drawn? && !coverage.parent(region).nil?
     end
 
     def self.markdown(coverage)

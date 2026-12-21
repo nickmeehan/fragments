@@ -22,7 +22,6 @@ struct PanelRoot: View {
 }
 
 extension View {
-    /// The floating panel's shape; every mode draws inside it.
     func panelChrome() -> some View {
         frame(width: 680, height: 400)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -30,11 +29,8 @@ extension View {
     }
 }
 
-/// A fragment's own words, wherever the panel shows them. Change the face here and every screen follows.
 extension Font {
-    /// What you write: capture and detail.
     static let fragment = Font.system(size: 17, weight: .light, design: .rounded)
-    /// A fragment's heading in the list, at the list's size.
     static let fragmentHeading = Font.system(.body, design: .rounded)
 }
 
@@ -45,7 +41,6 @@ struct CaptureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Editor(text: $model.draft, focused: $focused)
-            // When the actions don't fit on one line the last ones drop off; ⌘K lists them all.
             ViewThatFits(in: .horizontal) {
                 ForEach((0...model.actions.filter { $0.on && !$0.isDictation }.count).reversed(), id: \.self) { limit in
                     Footer(model.captureHints(actionLimit: limit))
@@ -53,7 +48,7 @@ struct CaptureView: View {
             }
         }
         .padding(16)
-        .modifier(TakesFocus(focused: $focused))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused))
     }
 }
 
@@ -67,7 +62,7 @@ struct DetailView: View {
             Footer(["esc back (saves)"])
         }
         .padding(16)
-        .modifier(TakesFocus(focused: $focused))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused))
     }
 }
 
@@ -100,7 +95,7 @@ struct ListView: View {
                                     jump: AppModel.jumpChords.indices.contains(index)
                                         ? AppModel.jumpChords[index].symbols : nil,
                                     selected: index == model.selection,
-                                    title: model.isTitling && index == model.selection ? $model.titleDraft : nil
+                                    titleDraft: model.isTitling && index == model.selection ? $model.titleDraft : nil
                                 )
                                 .id(fragment.id)
                             }
@@ -125,16 +120,15 @@ struct ListView: View {
     }
 }
 
+private let rowIconWidth: CGFloat = 18
+
 private struct Row: View {
     let fragment: Fragment
     let icon: String
-    /// What its action last said about where it stands; shown in place of its age.
     let report: Report?
-    /// The chord that opens this row, ⌘1…⌘9; nil past the ninth.
     let jump: String?
     let selected: Bool
-    /// Set while ⌘T edits this row's title.
-    let title: Binding<String>?
+    let titleDraft: Binding<String>?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -144,19 +138,17 @@ private struct Row: View {
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(Color.secondary.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
-                // Past ⌘9 the badge keeps its space unseen, so every row's icon and title still line up.
                 .opacity(jump == nil ? 0 : 1)
                 .accessibilityHidden(jump == nil)
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
-                .frame(width: 18)  // as in ⌘K, so every title starts at the same place whatever the icon
-            if let title {
-                // The first line is the placeholder: what the row says without a title.
-                TextField(fragment.firstLine, text: title)
+                .frame(width: rowIconWidth)
+            if let titleDraft {
+                TextField(fragment.firstLine, text: titleDraft)
                     .font(.fragmentHeading)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    .modifier(TakesFocus(focused: $focused))
+                    .modifier(AsksForFocusUntilItSticks(focused: $focused))
                     .accessibilityIdentifier("title")
             } else {
                 Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
@@ -170,7 +162,6 @@ private struct Row: View {
                             .foregroundStyle(report.state == .needsYou ? .primary : .secondary)
                             .lineLimit(1)
                     }
-                    // Last, so every dot sits at the row's right edge, where a row without one ends its age.
                     if let sign = report.sign { Dot(sign: sign) }
                 }
                 .frame(maxWidth: 260, alignment: .trailing)
@@ -187,8 +178,6 @@ private struct Row: View {
     }
 }
 
-/// The dot at a row's right edge: orange when its launch needs you, green and pulsing while it works. Every dot a row
-/// shows is this one, so a new kind of dot is a new `Report.Sign` here, and lands where the others do.
 private struct Dot: View {
     let sign: Report.Sign
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,8 +205,6 @@ private struct Dot: View {
         }
     }
 
-    /// A working dot pulses, unless you asked your Mac to reduce motion. The renders tour draws with Reduce Motion on,
-    /// so no picture catches a pulse halfway.
     private var pulses: Bool { sign == .working && !reduceMotion }
 }
 
@@ -235,18 +222,19 @@ private struct Editor: View {
     }
 }
 
-/// Gives a field the keyboard as its screen appears, and again whenever `wanted` turns back on. It asks for a third
-/// of a second, not once: SwiftUI sometimes lets a single ask go unanswered, and then typing went nowhere.
-private struct TakesFocus: ViewModifier {
+private let focusAsksSinceSwiftUICanDropOne = 10
+private let pauseBetweenFocusAsks = Duration.milliseconds(30)
+
+private struct AsksForFocusUntilItSticks: ViewModifier {
     let focused: FocusState<Bool>.Binding
     var wanted = true
 
     func body(content: Content) -> some View {
         content.task(id: wanted) {
             guard wanted else { return }
-            for _ in 0..<10 {
+            for _ in 0..<focusAsksSinceSwiftUICanDropOne {
                 if !focused.wrappedValue { focused.wrappedValue = true }
-                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                do { try await Task.sleep(for: pauseBetweenFocusAsks) } catch { return }
             }
         }
     }
@@ -266,9 +254,6 @@ private struct Footer: View {
     }
 }
 
-// MARK: Kickoffs and actions
-
-/// ⌘K in capture: every kickoff that is on, filtered as you type. ↩ sends the draft with the selected one.
 struct KickoffsView: View {
     var model: AppModel
 
@@ -296,8 +281,6 @@ struct KickoffsView: View {
     }
 }
 
-/// The field at the top of ⌘K and of the list. It takes focus as it appears, and again when `focus` turns back on
-/// (after the list's title field), so typing lands in it.
 private struct FilterField: View {
     let prompt: String
     let text: Binding<String>
@@ -314,11 +297,10 @@ private struct FilterField: View {
         }
         .font(.system(size: 17))
         .padding(.horizontal, 8)
-        .modifier(TakesFocus(focused: $focused, wanted: focus))
+        .modifier(AsksForFocusUntilItSticks(focused: $focused, wanted: focus))
     }
 }
 
-/// ⌘, in the fragments list: every action, on or off, bundled or yours.
 struct ActionsView: View {
     var model: AppModel
 
@@ -408,7 +390,6 @@ private struct Heading: View {
     }
 }
 
-/// ↩ on an action: the rows its `@Setting` properties declare.
 struct ActionSettingsView: View {
     @Bindable var model: AppModel
     let id: String
@@ -475,9 +456,6 @@ struct ActionSettingsView: View {
             }
             .foregroundStyle(.secondary)
         case .text, .folder:
-            // The field is laid over the text it replaces, from the top, so the row keeps the size that text gave it.
-            // In the text's place, a field that took the keyboard from a bigger one (the list's filter) was now and
-            // then given that one's height, and the row stood four points taller until a key was typed.
             let shown = stored ?? spec.placeholder ?? spec.defaultValue ?? ""
             Text(shown.isEmpty ? " " : shown)
                 .foregroundStyle(.secondary)
@@ -490,7 +468,7 @@ struct ActionSettingsView: View {
                         TextField(spec.placeholder ?? "", text: $model.settingDraft)
                             .textFieldStyle(.plain)
                             .focused($focused)
-                            .modifier(TakesFocus(focused: $focused))
+                            .modifier(AsksForFocusUntilItSticks(focused: $focused))
                     }
                 }
                 .padding(.horizontal, 6)
@@ -503,7 +481,6 @@ struct ActionSettingsView: View {
     }
 }
 
-/// ↩ on an action that didn't compile: the compiler's words, and the way to its folder.
 struct ActionProblemView: View {
     var model: AppModel
     let id: String
@@ -526,7 +503,6 @@ struct ActionProblemView: View {
     }
 }
 
-/// The menu's Update item: every release since yours, and ↩ to install the newest.
 struct UpdateView: View {
     var model: AppModel
 
@@ -569,7 +545,6 @@ struct UpdateView: View {
     }
 }
 
-/// A row in ⌘K or ⌘, Actions, drawn like a fragment's row in the list.
 private struct LineRow<Trailing: View>: View {
     let name: String
     let icon: String
@@ -581,8 +556,8 @@ private struct LineRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
-            Text(highlighted).foregroundStyle(on ? .primary : .secondary)
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: rowIconWidth)
+            Text(nameWithMatchInBold).foregroundStyle(on ? .primary : .secondary)
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             Spacer()
             trailing
@@ -591,8 +566,7 @@ private struct LineRow<Trailing: View>: View {
         .background(selected ? Color.accentColor.opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
-    /// The part of the name the filter matched, in bold.
-    private var highlighted: AttributedString {
+    private var nameWithMatchInBold: AttributedString {
         var text = AttributedString(name)
         if !match.isEmpty, let range = text.range(of: match, options: .caseInsensitive) {
             text[range].inlinePresentationIntent = .stronglyEmphasized

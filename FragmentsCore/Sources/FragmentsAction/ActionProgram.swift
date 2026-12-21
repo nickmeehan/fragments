@@ -43,7 +43,6 @@ public struct Manifest: Codable, Equatable, Sendable {
 public enum ActionVerb: String, Codable, Sendable {
     case start, attach, retitle, titles, end, states, watch
 
-    /// Answered for every fragment the action launched at once, from a `LaunchedInput`.
     var isForEveryFragment: Bool {
         self == .titles || self == .states || self == .watch
     }
@@ -117,7 +116,6 @@ public enum ActionWire {
     }
 }
 
-/// The `main` every action gets from its protocol: reads the verb and the input, calls the action, reports.
 enum ActionProgram {
     struct Failure: Error, CustomStringConvertible {
         var description: String
@@ -132,16 +130,12 @@ enum ActionProgram {
             settings: Settings.specs(of: A()))
     }
 
-    /// Told when it watches, asked when it can only be asked; an action that does both is watched.
     static func reporting<A: Action>(of action: A.Type) -> Reporting? {
         if A.self is any WatchesState.Type { return .told }
         if A.self is any ReportsState.Type { return .asked }
         return nil
     }
 
-    /// Answers one verb. Pure apart from `perform` and `launched`, so tests drive it without a process. Each returns
-    /// what to print, if anything; `launched` answers a verb for every fragment at once, and `emit` prints each line
-    /// `watch` reports while it runs.
     static func respond<A: Action>(
         to verb: String?, input: () -> Data, as action: A.Type, type: ActionType, launched: Launched<A>? = nil,
         emit: @escaping @Sendable (Data) -> Void = { _ in }, perform: (A, ActionVerb, Fragment) throws -> Data?
@@ -197,8 +191,6 @@ enum ActionProgram {
         }
     }
 
-    /// A launch's verbs: `start` prints the session it began, `attach` the session to keep, `retitle` passes on a new
-    /// title, `end` stops the session of a trashed fragment.
     static func launch<A: LaunchAction>(_ action: A, _ verb: ActionVerb, _ fragment: Fragment) throws -> Data? {
         if verb == .start { return try ActionWire.encoder.encode(LaunchResult(session: action.start(fragment))) }
         guard let session = fragment.session else {
@@ -208,16 +200,13 @@ enum ActionProgram {
         case .attach: return try ActionWire.encoder.encode(LaunchResult(session: action.attach(fragment, to: session)))
         case .retitle: try action.retitle(fragment, in: session)
         case .end: try action.end(fragment, in: session)
-        case .start, .titles, .states, .watch: break  // start is answered above, the rest by `launched`
+        case .start, .titles, .states, .watch: break
         }
         return nil
     }
 
-    /// A verb for every fragment the action launched at once, with a way to print a line while it runs.
     typealias Launched<A> = (A, ActionVerb, [Fragment], _ emit: @escaping @Sendable (Data) -> Void) throws -> Data?
 
-    /// A launch's verbs for every fragment it launched: `titles` and `states` print one answer; `watch` prints a line
-    /// at each report until it returns.
     static func launched<A: LaunchAction>(
         _ action: A, _ verb: ActionVerb, _ fragments: [Fragment], emit: @escaping @Sendable (Data) -> Void
     ) throws -> Data? {
@@ -236,11 +225,10 @@ enum ActionProgram {
             }
             return nil
         case .start, .attach, .retitle, .end:
-            return nil  // one fragment each, answered by `launch`
+            return nil
         }
     }
 
-    /// `states` goes only to an action that conforms to `ReportsState`, `watch` to one that conforms to `WatchesState`.
     private static func doesNotReport<A: Action>(_ action: A.Type, _ verb: ActionVerb) -> Failure {
         Failure(
             description:
@@ -252,14 +240,14 @@ enum ActionProgram {
         _ action: A.Type, type: ActionType, launched: Launched<A>? = nil,
         perform: (A, ActionVerb, Fragment) throws -> Data?
     ) {
-        let lines = NSLock()  // `watch` may report from any thread: one whole line at a time
+        let oneWholeLineAtATimeFromAnyThread = NSLock()
         finish {
             try respond(
                 to: CommandLine.arguments.dropFirst().first,
                 input: { FileHandle.standardInput.readDataToEndOfFile() }, as: A.self, type: type, launched: launched,
                 emit: { line in
-                    lines.lock()
-                    defer { lines.unlock() }
+                    oneWholeLineAtATimeFromAnyThread.lock()
+                    defer { oneWholeLineAtATimeFromAnyThread.unlock() }
                     FileHandle.standardOutput.write(line)
                 }, perform: perform)
         }
@@ -275,7 +263,6 @@ enum ActionProgram {
         }
     }
 
-    /// Hands a link to the app that answers its scheme.
     static func open(_ url: URL, background: Bool = false) throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/open")

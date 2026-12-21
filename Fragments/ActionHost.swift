@@ -2,43 +2,31 @@ import AppKit
 import FragmentsCore
 import Observation
 
-/// Finds the actions, compiles the ones whose source changed with the user's swiftc, and runs an action's
-/// program when its chord is pressed, when the list asks, and for as long as an action watches. Which actions capture
-/// offers is Core's decision (`ActionCatalog`); this is the file and process work around it.
 @MainActor @Observable
 final class ActionHost {
     static let shared = ActionHost()
 
-    /// Every action found, on or off, as ⌘, Actions lists them.
     private(set) var actions: [ActionInfo] = []
-    /// Called whenever `actions` changes, so the panel's model follows.
     @ObservationIgnored var onChange: ((_ actions: [ActionInfo]) -> Void)?
 
     @ObservationIgnored private var found: [FoundAction] = []
     @ObservationIgnored private var foundTools: [FoundAction] = []
     @ObservationIgnored private var compiler: String?
     @ObservationIgnored private var refreshing = false
-    /// Still listing or compiling; the snapshot tour waits for it so the actions it images exist.
     var isRefreshing: Bool { refreshing }
     @ObservationIgnored private var refreshAgain = false
 
-    /// A launch action's `watch`, running while the app does.
     private struct Watcher {
         var run: LaunchedRun
         var process: Process
-        /// Tells this watch's lines from those of the one it replaced.
         var id: Int
-        /// Its first line, where every fragment stands, has come.
         var heard = false
     }
 
-    /// By program: one watch per action that tells.
     @ObservationIgnored private var watchers: [URL: Watcher] = [:]
     @ObservationIgnored private var watchersStarted = 0
-    /// A watch started and hasn't said where its fragments stand yet; the snapshot tour waits for it.
     var isWatchStarting: Bool { watchers.values.contains { !$0.heard } }
 
-    /// `~/.fragments/actions`, or under `FRAGMENTS_DIR` when that is set.
     static var yoursDirectory: URL { Prefs.fragmentsDirectory.appending(path: "actions") }
     static var yoursDictationDirectory: URL { Prefs.fragmentsDirectory.appending(path: "dictation") }
 
@@ -51,8 +39,6 @@ final class ActionHost {
             cache: caches.appending(path: "Fragments/\(name)"))
     }
 
-    /// Lists the folders, compiles what changed since its last build, and asks each new program for its manifest.
-    /// Cheap when nothing changed: it reads the sources and compares them with what each program was built from.
     func refresh() {
         guard !refreshing else {
             refreshAgain = true
@@ -76,7 +62,6 @@ final class ActionHost {
         }
     }
 
-    /// Re-applies your choices after the Actions view changes them; nothing is compiled.
     func resolve() {
         actions = ActionCatalog.resolve(
             found, tools: foundTools, choices: Prefs.actionChoices, dictation: Prefs.dictationChoices)
@@ -90,9 +75,6 @@ final class ActionHost {
         }
     }
 
-    /// Runs the action's program on a saved fragment, or on one `end` says is in the Trash. The fragment is already
-    /// saved or trashed, so a failure only costs the hand-off, and the alert says why. A launch's start hands its
-    /// session to `started`.
     func start(_ run: ActionRun, started: @escaping @MainActor @Sendable (Session) -> Void) {
         Task.detached(priority: .userInitiated) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
@@ -123,8 +105,6 @@ final class ActionHost {
         Shell.run(open + ["-b", bundleID])
     }
 
-    /// Asks a launch action what its sessions are called now; `adopt` gets the answer. Quiet when it fails: the list
-    /// keeps the titles it has.
     func titles(_ run: LaunchedRun, adopt: @escaping @MainActor @Sendable ([String: String?]) -> Void) {
         Task.detached(priority: .utility) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
@@ -134,7 +114,6 @@ final class ActionHost {
         }
     }
 
-    /// Asks a launch action where its fragments stand; `answer` gets what it said, or nil when it couldn't say.
     func states(_ run: LaunchedRun, answer: @escaping @MainActor @Sendable ([String: Report?]?) -> Void) {
         Task.detached(priority: .utility) {
             let input = (try? ActionWire.encoder.encode(run.input)) ?? Data()
@@ -143,9 +122,6 @@ final class ActionHost {
         }
     }
 
-    /// Keeps one `watch` running for each of `runs`, and only those: a run whose fragments changed replaces the watch
-    /// with the old ones. `report` gets each line the action prints, with the fragments it was for when it's the first,
-    /// a whole answer. `ended` gets the fragments of a watch that stopped by itself, or that nothing needs any more.
     func watch(
         _ runs: [LaunchedRun], report: @escaping @MainActor @Sendable ([String: Report?], _ asked: [Fragment]) -> Void,
         ended: @escaping @MainActor @Sendable ([Fragment]) -> Void
@@ -181,7 +157,6 @@ final class ActionHost {
         }
     }
 
-    /// Stops every watch, so none outlives the app.
     func stopWatching() {
         for watcher in watchers.values { watcher.process.terminate() }
         watchers = [:]
@@ -191,14 +166,14 @@ final class ActionHost {
         _ states: [String: Report?], from run: LaunchedRun, watch id: Int,
         report: @MainActor ([String: Report?], _ asked: [Fragment]) -> Void
     ) {
-        guard var watcher = watchers[run.program], watcher.id == id else { return }  // one since replaced
+        guard var watcher = watchers[run.program], watcher.id == id else { return }
         report(states, watcher.heard ? [] : run.input.fragments)
         watcher.heard = true
         watchers[run.program] = watcher
     }
 
     private func watchEnded(_ run: LaunchedRun, watch id: Int, ended: @MainActor ([Fragment]) -> Void) {
-        guard watchers[run.program]?.id == id else { return }  // stopped here, and replaced or no longer wanted
+        guard watchers[run.program]?.id == id else { return }
         watchers[run.program] = nil
         ended(run.input.fragments)
     }
@@ -230,8 +205,6 @@ final class ActionHost {
     }
 }
 
-/// The folders and the compiler behind `ActionHost`, used off the main thread. Each program lives in the cache at
-/// `<origin>/<id>/action`, beside the manifest it gave and the stamp of what it was built from.
 struct ActionFolders: Sendable {
     let bundled: URL?
     let library: URL?
@@ -251,7 +224,6 @@ struct ActionFolders: Sendable {
         Shell.run(["xcrun", "swiftc", "--version"]).output
     }
 
-    /// Every action, with the ones already current marked built and the rest marked building.
     func scan(compiler: String) -> [FoundAction] {
         sources().map { source in
             FoundAction(
@@ -260,7 +232,6 @@ struct ActionFolders: Sendable {
         }
     }
 
-    /// Compiles every action marked building. The library goes first; if it can't compile, nothing can.
     func buildStale(_ found: [FoundAction], compiler: String) -> [FoundAction] {
         let libraryFailure = buildLibrary(compiler: compiler)
         let byKey = Dictionary(sources().map { ("\($0.origin.rawValue)/\($0.id)", $0) }) { first, _ in first }
@@ -317,7 +288,6 @@ struct ActionFolders: Sendable {
         return .built(manifest)
     }
 
-    /// Nil when the library is current or was just compiled; otherwise why it couldn't be.
     private func buildLibrary(compiler: String) -> String? {
         let stampFile = libraryDirectory.appending(path: "stamp")
         let stamp = stamp(for: librarySources(), compiler: compiler)

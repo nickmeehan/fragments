@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# PostToolUse (Edit|Write): format the Swift file just written, then report what lint still rejects.
 set -uo pipefail
 input=$(cat)
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"

@@ -1,17 +1,12 @@
 import AppKit
 import FragmentsCore
 
-/// `--snapshot DIR`: walk the app through every screen it draws and every variant of each (the panel's modes, then
-/// the menu bar item's menu and the Settings window), image our own windows into DIR and quit. Lets an agent look at
-/// the UI without a Screen Recording grant, which macOS waives for a process imaging its own windows.
-/// `bin/renders` checks the pictures: a branch of view code the tour doesn't reach fails CI.
 @MainActor
 enum Snapshot {
     static let sampleText =
         "Remind me to send the Q4 invoice to Arbor on Monday. Also look into why the staging deploy got slow."
 
     static func run(into directory: URL, panel: PanelController) {
-        // A tour that hangs (a menu that never closes) fails here, not when CI's clock runs out.
         DispatchQueue.global().asyncAfter(deadline: .now() + 300) {
             log("snapshot failed: the tour took more than five minutes", in: directory)
             exit(1)
@@ -28,32 +23,24 @@ enum Snapshot {
         }
     }
 
-    /// stderr is lost when the app is launched through `open`, so failures land next to the images.
     private nonisolated static func log(_ line: String, in directory: URL) {
         try? Data((line + "\n").utf8).write(to: directory.appending(path: "error.txt"))
     }
 }
 
-/// One walk through the app. The first sixteen pictures are each screen as you'd first meet it; the rest are the
-/// variants: a list nothing matches, an empty one, a chord that's taken, an install that failed. A new branch in a view
-/// wants a step here that reaches it and a picture of what that step drew.
 @MainActor
 private final class Tour {
-    /// The name of a copy of the counters that goes with no picture.
     private static let checkpoint = "settled"
 
     private let directory: URL
     private let panel: PanelController
     private var model: AppModel { panel.model }
     private var profiles = 0
-    /// A step changed what the app shows and SwiftUI hasn't drawn it yet.
     private var undrawn = false
     private var lastProfileWasCheckpoint = false
     private let opened = OpenedMenu()
     private var menuProblem: (any Error)?
 
-    /// The fixtures the variants are drawn from: an action with a setting of each kind, one that doesn't compile, and
-    /// a dictation tool that's off.
     private let remind = "remind"
     private let broken = "broken"
     private let murmur = "murmur"
@@ -64,17 +51,13 @@ private final class Tour {
     }
 
     func run() async throws {
-        // The tour empties and refills the fragments folder on its way, so it wants one made for it.
         guard ProcessInfo.processInfo.environment["FRAGMENTS_DIR"] != nil else {
             throw Problem("no folder to rearrange: point FRAGMENTS_DIR at a copy of fixtures/, as bin/renders does")
         }
-        // A picture must come out the same every run, and a working dot pulses unless the Mac reduces motion.
         guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             throw Problem("a working dot would pulse in the pictures: turn on Reduce Motion, as CI's Macs have it")
         }
-        // The Actions views need the actions compiled; a first build takes a few seconds.
         try await actionsSettled()
-        // The list shows where each launched fragment stands once its action has said: Rex's stand-in, at once.
         for _ in 0..<50 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
         for _ in 0..<50 where Updater.shared.available == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let update = Updater.shared.available else {
@@ -90,12 +73,6 @@ private final class Tour {
         try await outsideThePanel()
     }
 
-    // MARK: Steps
-
-    /// One change to what the app shows. Whatever the step before it left to draw is drawn first and kept out of the
-    /// next picture's account, so a picture answers only for what its last step drew. Without that, a view the tour
-    /// changes and then leaves would count for the screen that replaced it: SwiftUI evaluates it once more on its
-    /// way out.
     private func step(_ change: () throws -> Void) async throws {
         if undrawn {
             try await Task.sleep(for: .milliseconds(200))
@@ -109,7 +86,6 @@ private final class Tour {
         try await step { _ = model.handle(key) }
     }
 
-    /// Moves the Actions view's selection to one action, key by key.
     private func select(_ id: String, dictation: Bool = false) async throws {
         guard let row = model.actions.firstIndex(where: { $0.id == id && $0.isDictation == dictation }) else {
             throw Problem("no \(id) among the actions: the tour draws the ones in fixtures/")
@@ -120,7 +96,6 @@ private final class Tour {
         }
     }
 
-    /// Moves the settings view's selection to one of Remind's settings, key by key.
     private func selectSetting(_ key: String) async throws {
         guard let row = model.action(remind)?.manifest?.settings.firstIndex(where: { $0.key == key }) else {
             throw Problem("no \(key) setting on \(remind): the tour draws the one in fixtures/actions")
@@ -131,7 +106,6 @@ private final class Tour {
         }
     }
 
-    /// ↩ on a setting, with the choice it asks for stored the way the panel stores it.
     private func choose() async throws {
         try await step {
             guard case .choose(let id, let change, let dictation) = model.handle(.enter([])) else { return }
@@ -142,8 +116,6 @@ private final class Tour {
     private func actionsSettled() async throws {
         for _ in 0..<600 where ActionHost.shared.isRefreshing { try await Task.sleep(for: .milliseconds(200)) }
     }
-
-    // MARK: The panel
 
     private func everyScreen(_ update: Update) async throws {
         try await step { panel.showCapture(text: Snapshot.sampleText) }
@@ -165,22 +137,17 @@ private final class Tour {
         try await picture("actions-recording")
         try await press(.escape)
         try await step { for _ in 0..<tools { _ = model.handle(.up) } }
-        // Each action's settings, or why it didn't compile.
         for action in model.actions {
             try await press(.enter([]))
             try await picture("action-\(action.id)")
             if model.mode != .actions { try await press(.escape) }
             try await press(.down)
         }
-        // Straight to the first fragment: one step, so the list isn't drawn on the way and the editor's caret is
-        // where a first focus puts it.
         try await step {
             panel.showList()
             _ = model.handle(.enter([]))
         }
         try await picture("detail")
-        // Last, so the filter doesn't move the selection the detail screen opens. One step again: back in the list
-        // with the filter already typed.
         try await step {
             _ = model.handle(.escape)
             model.setListFilter("list")
@@ -190,7 +157,6 @@ private final class Tour {
         try await picture("update")
     }
 
-    /// ↩ in the update view, stopped short of the install itself; then what a failed one leaves behind.
     private func updateVariants(_ update: Update) async throws {
         try await press(.enter([]))
         try await picture("update-installing")
@@ -199,14 +165,13 @@ private final class Tour {
         try await picture("update-failed")
     }
 
-    /// Capture with nothing in it, as the quiet hotkey opens it; then ⌘K with a filter nothing matches.
     private func captureVariants() async throws {
         try await step { panel.showCapture(dictate: false) }
         try await picture("capture-empty")
         try await press(.command(AppModel.kickoffsChord))
         try await step { model.setKickoffFilter("zz") }
         try await picture("kickoffs-no-match")
-        try await actionsSettled()  // opening capture looked for new actions; the variants below change them
+        try await actionsSettled()
     }
 
     private func listVariants() async throws {
@@ -214,7 +179,6 @@ private final class Tour {
         try await step { model.setListFilter("zz") }
         try await picture("list-no-match")
 
-        // No fragments at all: the folder's own are set aside, then put back.
         let files = FileManager.default
         let folder = Prefs.fragmentsDirectory
         let aside = folder.appending(path: "aside")
@@ -227,11 +191,11 @@ private final class Tour {
         }
         try await picture("list-empty")
 
-        // More than nine, scrolled to the last: past ⌘9 a row has no chord to show.
-        let december = Date(timeIntervalSince1970: 1_703_062_800)  // 20 December 2023, before every fixture
+        let december20th2023 = Date(timeIntervalSince1970: 1_703_062_800)
         let older = (1...8).map { day in
             Fragment(
-                id: "202312\(20 - day)-090000-0b0\(day)", createdAt: december.addingTimeInterval(Double(-day) * 86_400),
+                id: "202312\(20 - day)-090000-0b0\(day)",
+                createdAt: december20th2023.addingTimeInterval(Double(-day) * 86_400),
                 text: "An older thought, \(day) of 8, so the list runs past its ninth row.")
         }
         try await step {
@@ -241,14 +205,12 @@ private final class Tour {
             model.showList()
         }
         try await step { for _ in 0..<(model.fragments.count - 1) { _ = model.handle(.down) } }
-        // The list scrolled, so its scroll bar shows and then fades on its own clock: wait until it's gone.
         try await picture("list-long", after: .seconds(3))
         try await step {
             for fragment in older { try files.removeItem(at: model.store.url(for: fragment)) }
             model.showList()
         }
 
-        // A launch that says what it's working on: its words, then its dot.
         let working = "20240101-090000-0a01"
         try await step { model.adoptStates([working: Report(.working, because: "Reading the settings keys")]) }
         try await picture("list-working-words")
@@ -257,26 +219,21 @@ private final class Tour {
 
     private func actionsVariants() async throws {
         try await press(.command(AppModel.actionsChord))
-        // A dictation tool that's off; then an action that didn't compile, under the footer every action has.
         try await select(murmur, dictation: true)
         try await picture("actions-tool-off")
         try await select(broken)
         try await picture("actions-broken")
-        // Rebinding to a chord that's taken says whose it is.
         try await select(remind)
         try await press(.char("r", []))
         try await press(.command(KeyCombo(modifiers: .command, key: "q")))
         try await picture("actions-recording-taken")
         try await press(.escape)
-        // A chord without ⌘, as a preference written by hand can hold: the row says why, and rebinding has no chord
-        // to keep.
         try await step { Prefs.updateChoice(for: remind) { $0.chord = "r" } }
         try await picture("actions-chord-problem")
         try await press(.char("r", []))
         try await picture("actions-recording-unbound")
         try await press(.escape)
         try await step { Prefs.updateChoice(for: remind) { $0.chord = nil } }
-        // What only the moment gives: an action still compiling, and a folder with no actions in it.
         let actions = model.actions
         try await step {
             guard let row = actions.firstIndex(where: { $0.id == broken }) else { return }
@@ -289,8 +246,6 @@ private final class Tour {
         try await step { model.actions = actions }
     }
 
-    /// An action's settings with values chosen and a field being typed in, and the two views an action can vanish
-    /// from under: its file was deleted while its settings, or why it didn't compile, were open.
     private func settingsVariants() async throws {
         try await select(remind)
         try await press(.enter([]))
@@ -318,10 +273,6 @@ private final class Tour {
         try await press(.escape)
     }
 
-    // MARK: Outside the panel
-
-    /// As you'd reach them: the panel closed, then the menu bar item. The menu first without an update, which is how
-    /// it is on most days, then with one; the updater reads its releases again for each.
     private func outsideThePanel() async throws {
         try await step { NSApp.window(withWindowNumber: panel.windowNumber)?.orderOut(nil) }
         let releases = Updater.shared.releases
@@ -336,10 +287,8 @@ private final class Tour {
         try await pictureOfSettings("settings", from: menu)
     }
 
-    /// The menu bar item's menu, as a click opens it. The click returns only once the menu has closed, so a timer that
-    /// fires while it's open takes the picture and closes it.
     private func pictureOfMenu(_ name: String) async throws -> NSMenu {
-        try await Task.sleep(for: .milliseconds(500))  // the menu bar item rebuilds its menu for the updater's news
+        try await Task.sleep(for: .milliseconds(500))
         guard let button = NSApp.windows.lazy.compactMap({ $0.contentView?.first(NSStatusBarButton.self) }).first
         else { throw Problem("no menu bar item to click") }
         opened.menu = nil
@@ -367,7 +316,6 @@ private final class Tour {
         return menu
     }
 
-    /// The window of this app's open menu, if one is on screen.
     private func menuWindow() -> CGWindowID? {
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         let menus = windows.filter {
@@ -377,7 +325,6 @@ private final class Tour {
         return menus.first.flatMap { $0[kCGWindowNumber as String] as? Int }.map { CGWindowID($0) }
     }
 
-    /// The Settings window, opened by the menu's own Settings… item.
     private func pictureOfSettings(_ name: String, from menu: NSMenu) async throws {
         guard let item = menu.items.firstIndex(where: { $0.title.hasPrefix("Settings") })
         else { throw Problem("no Settings… item in the menu") }
@@ -392,13 +339,6 @@ private final class Tour {
         window.close()
     }
 
-    // MARK: Pictures
-
-    /// A picture of the panel, or of another of the app's windows, once the window server has composited the new
-    /// content and it has stopped moving: the same picture twice, a tenth of a second apart, no sooner than 150 ms
-    /// after the step and no later than 700 ms. A screen that changes on its own clock names its wait, and gets it
-    /// whole. Now and then the window server hands back a picture with nothing in it for a window that is on
-    /// screen. No screen is clear all over, so the tour looks again, for two seconds at most.
     private func picture(_ name: String, of window: Int? = nil, after wait: Duration? = nil) async throws {
         let id = CGWindowID(window ?? panel.windowNumber)
         var image: CGImage
@@ -429,8 +369,6 @@ private final class Tour {
     }
 
     private func capture(_ window: CGWindowID) throws -> CGImage {
-        // ponytail: CGWindowListCreateImage is deprecated, but ScreenCaptureKit prompts for Screen Recording
-        // even for our own window. Switch when Apple offers a permission-free replacement.
         guard
             let image = CGWindowListCreateImage(
                 .null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution])
@@ -446,11 +384,6 @@ private final class Tour {
         undrawn = false
     }
 
-    /// With coverage on (`bin/renders` names the live profile in LLVM_PROFILE_FILE), a copy of the counters as they
-    /// stand, beside that profile and numbered in the tour's order: what had run by the time of this picture. Whatever
-    /// ran since the copy before it ran to draw this picture. A copy under a name no picture has is a checkpoint, and
-    /// what ran up to it counts for no picture; only the last checkpoint before a picture matters, so one replaces the
-    /// one before it.
     private func saveProfile(_ name: String) throws {
         guard let live = ProcessInfo.processInfo.environment["LLVM_PROFILE_FILE"] else { return }
         let profile = URL(filePath: live.replacingOccurrences(of: "%c", with: ""))
@@ -464,7 +397,6 @@ private final class Tour {
     }
 }
 
-/// Keeps the menu that opened last: the way to the one SwiftUI builds for the menu bar item.
 @MainActor
 private final class OpenedMenu: NSObject {
     var menu: NSMenu?
@@ -475,19 +407,16 @@ private final class OpenedMenu: NSObject {
 }
 
 extension NSView {
-    /// This view, or the first one inside it, of the given class.
     fileprivate func first<V: NSView>(_ kind: V.Type) -> V? {
         (self as? V) ?? subviews.lazy.compactMap { $0.first(kind) }.first
     }
 }
 
 extension CGImage {
-    /// What is drawn in it, to tell two pictures of one window apart.
     fileprivate var pixels: Data? {
         dataProvider?.data.map { $0 as Data }
     }
 
-    /// Whether nothing is drawn in it: every pixel is clear.
     fileprivate var isClear: Bool {
         guard let data = dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
         return UnsafeBufferPointer(start: bytes, count: CFDataGetLength(data)).allSatisfy { $0 == 0 }

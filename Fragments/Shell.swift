@@ -2,20 +2,18 @@ import Foundation
 import FragmentsCore
 import os
 
-/// Runs an argv through a login shell so xcrun, the actions and whatever they call resolve from the user's real PATH.
 enum Shell {
     private static let log = Logger(subsystem: "tech.meehan.fragments", category: "shell")
 
-    /// `input`, when given, goes to the program's stdin. After `timeout` seconds the program is stopped and the
-    /// status is -2. Blocks: call it off the main thread for anything slow.
     @discardableResult
     static func run(_ argv: [String], input: Data? = nil, timeout: TimeInterval? = nil) -> (
         status: Int32, output: String
     ) {
+        assert(!Thread.isMainThread, "Shell.run waits for the program to exit")
         let process = Process()
         process.executableURL = URL(filePath: "/bin/zsh")
         process.arguments = ["-lc", LoginShell.command(argv)]
-        let pipe = Pipe()  // ponytail: blocks on >64KB of output; these commands print a screenful at most.
+        let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
         let stdin = input.map { _ in Pipe() }
@@ -45,9 +43,6 @@ enum Shell {
         return (process.terminationStatus, output)
     }
 
-    /// Starts `argv` for as long as it runs, in the login shell's place so stopping the process stops the program.
-    /// `input` goes to its stdin; `line` gets each line it prints, off the main thread; `ended` follows its last line.
-    /// Nil when it couldn't start.
     static func stream(
         _ argv: [String], input: Data, line: @escaping @Sendable (String) -> Void,
         ended: @escaping @Sendable () -> Void
@@ -71,7 +66,7 @@ enum Shell {
         let reading = output.fileHandleForReading
         let command = argv.joined(separator: " ")
         Task.detached(priority: .utility) {
-            writing.write(input)  // here, not on the caller's thread: a long input waits until the program reads it
+            writing.write(input)
             try? writing.close()
             var last = ""
             do {

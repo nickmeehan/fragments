@@ -3,15 +3,12 @@
 require "zlib"
 
 module Renders
-  # One picture the tour took, read from its PNG: the size and every pixel as four bytes (red, green, blue, alpha).
-  # Reads what macOS writes for a window: 8 bits a channel, RGB or RGBA, not interlaced.
   class Picture
     class Unreadable < StandardError; end
 
     SIGNATURE = "\x89PNG\r\n\x1A\n".b
+    SCROLL_BAR_FADE = 2
 
-    # Where two pictures differ: how many pixels, and the box that holds them all (left, top, right, bottom, counted
-    # from the top left, the last column and row included). `sizes` is set instead when the pictures' sizes differ.
     Difference = Struct.new(:pixels, :box, :sizes, keyword_init: true) do
       def to_s
         return "#{sizes[0].join("×")} became #{sizes[1].join("×")}" if sizes
@@ -51,7 +48,6 @@ module Renders
       new(width, height, rows.map { |row| row.pack("C*") })
     end
 
-    # PNG stores each row as its difference from the pixels before it; this undoes that, row by row.
     def self.unfilter(raw, stride, step)
       above = Array.new(stride, 0)
       (0...raw.bytesize / (stride + 1)).map do |y|
@@ -87,10 +83,7 @@ module Renders
       @rows = rows
     end
 
-    # nil when the two show the same screen: no channel of any pixel more than `tolerance` of 255 apart. An overlay
-    # scroll bar fades on its own clock and can land a grey level apart between two renders of the same code; a real
-    # change moves far more.
-    def difference(from, tolerance: 2)
+    def difference(from, tolerance: SCROLL_BAR_FADE)
       unless width == from.width && height == from.height
         return Difference.new(sizes: [[from.width, from.height], [width, height]])
       end

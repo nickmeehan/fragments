@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# PreToolUse (Bash): hard stops no instruction can override.
 set -uo pipefail
 input=$(cat)
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -13,8 +12,8 @@ deny() {
   exit 2
 }
 
-# `git -C <dir> push` and `git -c <key>=<value> push` are pushes too.
-push='\bgit( +-[Cc] +[^ |&;]+)* +push\b'
+dir_or_config_flags='( +-[Cc] +[^ |&;]+)*'
+push='\bgit'"$dir_or_config_flags"' +push\b'
 echo "$cmd" | grep -qE "$push"'[^|&;]*(--force|-f\b)' &&
   deny "force-push. Fix history locally or stop and ask the user."
 echo "$cmd" | grep -qE "$push"'[^|&;]*\bmain\b' &&

@@ -5,7 +5,6 @@ import Testing
 @testable import FragmentsAction
 @testable import FragmentsCore
 
-/// A store in a temp folder whose trash deletes, so no test leaves anything in the macOS Trash.
 private func temporaryStore() -> FragmentStore {
     var store = FragmentStore(
         directory: FileManager.default.temporaryDirectory.appending(path: "fragments-test-\(UUID())"))
@@ -30,7 +29,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(parsed.session == nil)
     }
 
-    /// An action that has been removed or renamed must not turn its fragments into notes on the next save.
     @Test func anActionIdSurvivesTheRoundTripEvenWhenNothingKnowsIt() throws {
         let original = Fragment(
             id: "20261111-090000-00ff", createdAt: Date(timeIntervalSince1970: 1_800_000_000),
@@ -47,9 +45,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(try #require(Fragment(markdown: "---\nid: x\naction:\n---\n\nhello\n")).action == "keep")
     }
 
-    /// Files written before launch actions: Rex was `claude`, kept its label in `session` and the id it needs in
-    /// `claude_session`. The id survives; the label is rebuilt from the fragment id, and the next save writes the new
-    /// shape.
     @Test func aRexFileFromBeforeLaunchActionsKeepsItsClaudeSession() throws {
         let old = "---\nid: x\naction: claude\nsession: frag-x\nclaude_session: abc-123\nfolder: /p\n---\n\nhi\n"
         let parsed = try #require(Fragment(markdown: old))
@@ -66,7 +61,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(try #require(Fragment(markdown: original.markdown)).session == Session(id: "ENG-42"))
     }
 
-    /// Actions see id, date, text and action, plus the session once a launch has started one, so attach has it.
     @Test func theWireCarriesTheSessionOnlyWhenThereIsOne() throws {
         var fragment = Fragment(
             id: "20261111-090000-00ff", createdAt: Date(timeIntervalSince1970: 1_800_000_000), text: "a\nb",
@@ -96,8 +90,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(Fragment(text: "first line\nsecond", title: "Named").heading == "Named")
     }
 
-    /// The title, the action's session and what resumes it ride in the front matter and on the wire; files without
-    /// them still read.
     @Test func aTitleAndResumeRoundTrip() throws {
         let original = Fragment(
             id: "x", createdAt: Date(timeIntervalSince1970: 1_800_000_000), text: "hi", title: "Login: the bug",
@@ -170,7 +162,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(LoginShell.command(["/a b/action", "it's"]) == LoginShell.pathLine + "; '/a b/action' 'it'\\''s'")
     }
 
-    /// A program that runs as long as the app does takes the shell's place, so stopping it doesn't orphan it.
     @Test func aProgramCanReplaceTheShell() {
         #expect(
             LoginShell.command(["/a/action", "watch"], replacingShell: true)
@@ -179,7 +170,6 @@ private func temporaryStore() -> FragmentStore {
 }
 
 @Suite struct ReportTests {
-    /// A row says the action's words, else the state's own; working or idle with nothing to say says nothing.
     @Test func aRowSaysTheActionsWordsElseTheStatesOwn() {
         #expect(Report(.needsYou, because: "asking to run ls").words == "asking to run ls")
         #expect(Report(.needsYou).words == "needs you")
@@ -191,7 +181,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(Report(.idle, because: "waiting for a prompt").words == "waiting for a prompt")
     }
 
-    /// A row that needs you and a row that works each show a dot, whatever they say; done and idle show none.
     @Test func aRowShowsADotWhenItNeedsYouOrWorks() {
         #expect(Report(.needsYou).sign == .needsYou)
         #expect(Report(.needsYou, because: "asking to run ls").sign == .needsYou)
@@ -207,7 +196,6 @@ private func temporaryStore() -> FragmentStore {
         AppModel(store: temporaryStore())
     }
 
-    /// Cowork on ⌘⌥↩, Remind on ⌘R with a stored setting, Standup off.
     private func makeModelWithActions() -> AppModel {
         let model = makeModel()
         let program = URL(filePath: "/cache/bundled/cowork/action")
@@ -300,7 +288,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.draft.isEmpty)
     }
 
-    /// A chord can be any key with ⌘, and the run carries only the settings you changed.
     @Test func aCommandLetterStartsTheActionThatOwnsIt() throws {
         let model = makeModelWithActions()
         model.draft = "buy stamps"
@@ -310,15 +297,14 @@ private func temporaryStore() -> FragmentStore {
         }
         #expect(run.name == "Remind")
         #expect(run.input.fragment.action == "remind")
-        #expect(run.input.settings == ["list": "Errands"])
+        #expect(run.input.settings == ["list": "Errands"], "the run carries only the settings you changed")
     }
 
-    /// ⌘A must still select all: a ⌘ chord no action owns goes to the editor, untouched.
     @Test func aCommandChordNoActionOwnsGoesToTheEditor() throws {
         let model = makeModelWithActions()
         model.draft = "not yet"
-        #expect(model.handle(.command(KeyCombo(modifiers: .command, key: "a"))) == .ignored)
-        #expect(model.handle(.command(KeyCombo(modifiers: .command, key: "u"))) == .ignored)  // Standup is off
+        #expect(model.handle(.command(KeyCombo(modifiers: .command, key: "a"))) == .ignored, "⌘A still selects all")
+        #expect(model.handle(.command(KeyCombo(modifiers: .command, key: "u"))) == .ignored, "Standup is off")
         #expect(model.draft == "not yet")
         #expect(try model.store.all().isEmpty)
     }
@@ -333,8 +319,9 @@ private func temporaryStore() -> FragmentStore {
     @Test func theFooterListsKeepTheActionsThatAreOnAndCommandK() {
         let model = makeModelWithActions()
         #expect(model.captureHints == ["⌘↩ keep", "⌘⌥↩ Cowork", "⌘R Remind", "⌘K all", "esc discard"])
-        // When the line is full the last actions drop off; ⌘K and esc always stay.
-        #expect(model.captureHints(actionLimit: 1) == ["⌘↩ keep", "⌘⌥↩ Cowork", "⌘K all", "esc discard"])
+        #expect(
+            model.captureHints(actionLimit: 1) == ["⌘↩ keep", "⌘⌥↩ Cowork", "⌘K all", "esc discard"],
+            "when the line is full the last actions drop off; ⌘K and esc always stay")
         #expect(model.captureHints(actionLimit: 0) == ["⌘↩ keep", "⌘K all", "esc discard"])
     }
 
@@ -378,12 +365,11 @@ private func temporaryStore() -> FragmentStore {
         }
         model.showList()
         #expect(AppModel.jumpChords.map(\.symbols) == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7", "⌘8", "⌘9"])
-        // A letter or digit, ⌘⇧2 and ⌘0 open nothing: they go to the filter field.
         for key: Key in [
             .char("a", []), .char("2", []), .command(KeyCombo(modifiers: [.command, .shift], key: "2")),
             .command(KeyCombo(modifiers: .command, key: "0")),
         ] {
-            #expect(model.handle(key) == .ignored)
+            #expect(model.handle(key) == .ignored, "a letter or digit, ⌘⇧2 and ⌘0 go to the filter field")
             #expect(model.mode == .list)
         }
         #expect(model.handle(.command(KeyCombo(modifiers: .command, key: "9"))) == .handled)
@@ -431,7 +417,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.mode == .detail("20260101-000001-0000"))
     }
 
-    /// Open and run actions report no session, so there is nothing to attach to: the fragment opens as a note.
     @Test func handedOffFragmentsOpenAsNotes() throws {
         let model = makeModel()
         try model.store.save(Fragment(id: "20260101-000001-0000", text: "handed off", action: "cowork"))
@@ -440,7 +425,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.mode == .detail("20260101-000001-0000"))
     }
 
-    /// Rex is an action like any other, and a fragment it started before it was one still comes back to it.
     @Test func anOldRexFragmentAttachesThroughTheRexAction() throws {
         let model = makeModel()
         model.actions = ActionCatalog.resolve(
@@ -465,8 +449,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(run.input.settings == ["effort": "high"])
     }
 
-    /// Everything the Actions view meets: Cowork bundled; Post yours and broken; Remind yours with a setting of each
-    /// kind; Standup off; Ticket a launch. In order: cowork, post, remind, standup, ticket.
     private func makeFullModel() -> AppModel {
         let model = makeModel()
         func yours(_ id: String, _ build: FoundAction.Build) -> FoundAction {
@@ -527,7 +509,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(run.input.fragment.session == session)
     }
 
-    /// Attach hands back the session to keep: a new one is saved, the same one leaves the file alone.
     @Test func anAttachThatOpensANewSessionIsKept() throws {
         let model = makeFullModel()
         let fragment = Fragment(id: "20260101-000001-0000", text: "bug", action: "ticket", session: Session(id: "old"))
@@ -538,13 +519,11 @@ private func temporaryStore() -> FragmentStore {
         }
         let before = try modified()
         model.started(fragment.id, session: Session(id: "old"))
-        #expect(try modified() == before)
+        #expect(try modified() == before, "the same session leaves the file alone")
         model.started(fragment.id, session: Session(id: "new", resume: "conversation"))
         #expect(try model.store.all().first?.session == Session(id: "new", resume: "conversation"))
     }
 
-    /// A row is a note until ↩ has something to come back to; then it wears that action's icon, or a launch's when
-    /// the action is gone.
     @Test func aRowsIconIsANoteOrItsActions() {
         let model = makeFullModel()
         #expect(model.icon(for: Fragment(text: "note")) == "note.text")
@@ -554,10 +533,9 @@ private func temporaryStore() -> FragmentStore {
                 == "arrow.uturn.backward.square")
         #expect(
             model.icon(for: Fragment(text: "old", action: "gone", session: Session(id: "1")))
-                == "arrow.uturn.backward.square")
+                == "arrow.uturn.backward.square", "a launch whose action is gone wears a launch's icon")
     }
 
-    /// When the list opens, each launch action is asked about every fragment it started, in one run.
     @Test func theListAsksEachLaunchActionForItsTitles() throws {
         let model = makeFullModel()
         try model.store.save(
@@ -572,7 +550,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(runs.first?.input.fragments.map(\.id) == ["20260101-000002-0000", "20260101-000001-0000"])
     }
 
-    /// Chore is asked for its state, Pager tells it, Ticket does neither.
     private func makeReportingModel() -> AppModel {
         let model = makeModel()
         func launch(_ id: String, chord: String, reports: Reporting?) -> FoundAction {
@@ -589,8 +566,6 @@ private func temporaryStore() -> FragmentStore {
         return model
     }
 
-    /// An action Fragments asks gets `states`, one that tells gets `watch`, each with every fragment it started. They
-    /// read the folder, not the list, so they work with the panel shut.
     @Test func eachReportingActionIsAskedOrWatchedWithEveryFragmentItStarted() throws {
         let model = makeReportingModel()
         try model.store.save(
@@ -611,8 +586,6 @@ private func temporaryStore() -> FragmentStore {
             model.watchRuns.first?.input.fragments.map(\.id) == ["20260101-000003-0000", "20260101-000002-0000"])
     }
 
-    /// A whole answer replaces what was known about the fragments it was for; a change touches only its own, and nil
-    /// takes a report back. A failed ask forgets.
     @Test func reportsAreKeptUntilTakenBackLeftOutOrForgotten() {
         let model = makeReportingModel()
         let fragments = (1...3).map {
@@ -633,7 +606,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.reports.isEmpty)
     }
 
-    /// ⌘D drops what was said about the fragment it trashes.
     @Test func trashingAFragmentForgetsItsReport() throws {
         let model = makeReportingModel()
         let fragment = Fragment(id: "20260101-000001-0000", text: "a", action: "pager", session: Session(id: "1"))
@@ -647,8 +619,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.reports.isEmpty)
     }
 
-    /// A name changed where the session runs becomes the title; nil clears it. A title you changed here since the
-    /// question went out stays, and so does one the action said nothing about.
     @Test func titlesFromTheActionAreSavedUnlessYouRetitledSince() throws {
         let model = makeFullModel()
         let ids = ["20260101-000001-0000", "20260101-000002-0000", "20260101-000003-0000", "20260101-000004-0000"]
@@ -667,8 +637,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.fragments.first { $0.id == ids[0] }?.heading == "From Rex")
     }
 
-    /// t edits the selected row's title in place; ↩ saves it, and the launch action that started the fragment hears
-    /// about it without the panel closing.
     @Test func tTitlesALaunchedFragmentAndTellsItsAction() throws {
         let model = makeFullModel()
         let session = Session(id: "ENG-42")
@@ -677,7 +645,7 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.handle(.command(AppModel.titleChord)) == .handled)
         #expect(model.isTitling)
         #expect(model.titleDraft == "")
-        #expect(model.handle(.char("x", [])) == .ignored)  // typing goes to the field, not to trash
+        #expect(model.handle(.char("x", [])) == .ignored, "typing goes to the field, not to trash")
         model.titleDraft = "  Login\nbug  "
         guard case .retitle(let run) = model.handle(.enter([])) else {
             Issue.record("expected retitle")
@@ -694,7 +662,6 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.fragments.first?.heading == "Login bug")
     }
 
-    /// A note just keeps its title; esc drops an edit, an unchanged title tells no one, and an empty one clears it.
     @Test func escDropsATitleAndAnEmptyOneClearsIt() throws {
         let model = makeFullModel()
         try model.store.save(Fragment(id: "20260101-000001-0000", text: "bug", title: "Old"))
@@ -706,28 +673,27 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.mode == .list)
         #expect(try model.store.all().first?.title == "Old")
         _ = model.handle(.command(AppModel.titleChord))
-        #expect(model.handle(.enter([])) == .handled)
+        #expect(model.handle(.enter([])) == .handled, "an unchanged title tells no one")
         _ = model.handle(.command(AppModel.titleChord))
         model.titleDraft = " "
         #expect(model.handle(.enter([])) == .handled)
         #expect(try model.store.all().first?.title == nil)
     }
 
-    /// Typing narrows the list to fragments whose title or text has it. ↑↓, ↩ and ⌘1–9 work on what's shown; esc, or
-    /// the list opening again, goes back to every fragment with the highlighted one still selected.
     @Test func typingFiltersTheListByTitleAndText() throws {
         let model = makeModel()
         try model.store.save(Fragment(id: "20260101-000001-0000", text: "buy stamps"))
         try model.store.save(Fragment(id: "20260101-000002-0000", text: "why does it flicker?", title: "List bug"))
         try model.store.save(Fragment(id: "20260101-000003-0000", text: "the list of venues"))
-        model.showList()  // newest first: venues, List bug, stamps
-        #expect(model.handle(.char("l", [])) == .ignored)  // the field gets it
+        model.showList()
+        #expect(model.fragments.map(\.heading) == ["the list of venues", "List bug", "buy stamps"])
+        #expect(model.handle(.char("l", [])) == .ignored, "the field gets it")
         model.setListFilter("LIST")
         #expect(model.shown.map(\.id) == ["20260101-000003-0000", "20260101-000002-0000"])
         #expect(model.handle(.down) == .handled)
         #expect(model.handle(.down) == .handled)
         #expect(model.selection == 1)
-        #expect(model.handle(.escape) == .handled)  // clears the filter; a second esc closes
+        #expect(model.handle(.escape) == .handled, "the first esc clears the filter; a second closes")
         #expect(model.listFilter.isEmpty)
         #expect(model.fragments[model.selection].title == "List bug")
         #expect(model.handle(.escape) == .close)
@@ -738,7 +704,7 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.handle(.enter([])) == .handled)
         #expect(model.mode == .list)
         model.setListFilter("stamps")
-        #expect(model.handle(.command(AppModel.jumpChords[1])) == .handled)  // only one match
+        #expect(model.handle(.command(AppModel.jumpChords[1])) == .handled, "⌘2 opens nothing with only one match")
         #expect(model.mode == .list)
         #expect(model.handle(.enter([])) == .handled)
         #expect(model.mode == .detail("20260101-000001-0000"))
@@ -747,8 +713,8 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.selection == 2)
 
         model.setListFilter("venues")
-        model.showList()  // the panel closed mid-filter and opened again
-        #expect(model.listFilter.isEmpty)
+        model.showList()
+        #expect(model.listFilter.isEmpty, "the panel opening again clears the filter")
         #expect(model.selection == 0)
     }
 
@@ -767,15 +733,14 @@ private func temporaryStore() -> FragmentStore {
         #expect(titles == ["20260101-000001-0000": "Errand", "20260101-000002-0000": nil])
     }
 
-    /// ⌘D trashes the selected fragment. A launched one's action hears about it so it can stop the session; a note, or a
-    /// launch whose action is gone, just goes.
     @Test func commandDTrashesAndTellsTheLaunchActionToEnd() throws {
         let model = makeFullModel()
         let session = Session(id: "ENG-42")
         try model.store.save(Fragment(id: "20260101-000001-0000", text: "note"))
         try model.store.save(Fragment(id: "20260101-000002-0000", text: "orphan", action: "gone", session: session))
         try model.store.save(Fragment(id: "20260101-000003-0000", text: "bug", action: "ticket", session: session))
-        model.showList()  // newest first: bug, orphan, note
+        model.showList()
+        #expect(model.fragments.map(\.text) == ["bug", "orphan", "note"])
         guard case .end(let run) = model.handle(.command(AppModel.trashChord)) else {
             Issue.record("expected end")
             return
@@ -793,17 +758,15 @@ private func temporaryStore() -> FragmentStore {
         #expect(try model.store.all().isEmpty)
     }
 
-    /// A file that couldn't be moved to the Trash stays in the list, and its session keeps running.
     @Test func aFragmentThatWontTrashKeepsItsSession() throws {
         let model = makeFullModel()
         try model.store.save(
             Fragment(id: "20260101-000001-0000", text: "bug", action: "ticket", session: Session(id: "ENG-42")))
         model.showList()
-        try FileManager.default.removeItem(at: model.store.directory)  // gone from under the list
-        #expect(model.handle(.command(AppModel.trashChord)) == .handled)
+        try FileManager.default.removeItem(at: model.store.directory)
+        #expect(model.handle(.command(AppModel.trashChord)) == .handled, "no end: the session keeps running")
     }
 
-    /// ⌘T titles the highlighted fragment of a filtered list; ⌘D with nothing matching trashes nothing.
     @Test func titleAndTrashActOnTheFilteredList() throws {
         let model = makeModel()
         try model.store.save(Fragment(id: "20260101-000001-0000", text: "buy stamps"))
@@ -819,7 +782,21 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.fragments.count == 2)
     }
 
-    /// Its folder deleted, a launch still opens: as a note, with the session kept in the file.
+    @Test func aNewTitleThatNoLongerMatchesTheFilterKeepsTheSelectionInTheList() throws {
+        let model = makeModel()
+        try model.store.save(Fragment(id: "20260101-000001-0000", text: "stamps", title: "Errand A"))
+        try model.store.save(Fragment(id: "20260101-000002-0000", text: "venues", title: "Errand B"))
+        model.showList()
+        model.setListFilter("errand")
+        #expect(model.handle(.down) == .handled)
+        #expect(model.selection == 1)
+        _ = model.handle(.command(AppModel.titleChord))
+        model.titleDraft = "Post office"
+        #expect(model.handle(.enter([])) == .handled)
+        #expect(model.shown.map(\.id) == ["20260101-000002-0000"])
+        #expect(model.shown.indices.contains(model.selection))
+    }
+
     @Test func aLaunchWhoseActionIsGoneOpensAsANote() throws {
         let model = makeFullModel()
         try model.store.save(
@@ -836,7 +813,7 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.mode == .kickoffs)
         #expect(model.kickoffs.map(\.name) == ["Cowork", "Remind", "Ticket"])
         #expect(model.kickoffs.map(\.icon) == ["arrow.up.forward.app", "bolt", "arrow.uturn.backward.square"])
-        #expect(model.handle(.char("r", [])) == .ignored)  // typing goes to the filter field
+        #expect(model.handle(.char("r", [])) == .ignored, "typing goes to the filter field")
         _ = model.handle(.down)
         model.setKickoffFilter("REM")
         #expect(model.kickoffs.map(\.name) == ["Remind"])
@@ -887,7 +864,7 @@ private func temporaryStore() -> FragmentStore {
         _ = model.handle(.down)
         _ = model.handle(.char("r", []))
         #expect(model.isRecording)
-        #expect(model.handle(.char("x", [])) == .handled)  // only a ⌘ chord binds
+        #expect(model.handle(.char("x", [])) == .handled, "only a ⌘ chord binds")
         #expect(model.handle(.enter([.command, .option])) == .handled)
         #expect(model.recordingProblem == "⌘⌥↩ is Cowork's. Press another.")
         #expect(model.handle(.command(AppModel.kickoffsChord)) == .handled)
@@ -913,12 +890,14 @@ private func temporaryStore() -> FragmentStore {
         _ = model.handle(.enter([]))
         #expect(model.isEditingSetting)
         #expect(model.settingDraft == "Errands")
-        #expect(model.handle(.char("G", [])) == .ignored)  // typing goes to the field
+        #expect(model.handle(.char("G", [])) == .ignored, "typing goes to the field")
         model.settingDraft = "Groceries"
         #expect(model.handle(.enter([])) == .choose("remind", .setting(key: "list", value: "Groceries")))
         _ = model.handle(.enter([]))
-        model.settingDraft = "Inbox"  // the default: stored as unset
-        #expect(model.handle(.enter([])) == .choose("remind", .setting(key: "list", value: nil)))
+        model.settingDraft = "Inbox"
+        #expect(
+            model.handle(.enter([])) == .choose("remind", .setting(key: "list", value: nil)),
+            "the default is stored as unset")
         _ = model.handle(.enter([]))
         #expect(model.handle(.escape) == .handled)
         #expect(!model.isEditingSetting)
@@ -927,6 +906,23 @@ private func temporaryStore() -> FragmentStore {
         _ = model.handle(.down)
         #expect(model.handle(.enter([])) == .choose("remind", .setting(key: "effort", value: "low")))
         _ = model.handle(.escape)
+        #expect(model.mode == .actions)
+    }
+
+    @Test func settingsGoBackToTheActionsWhenTheirActionStopsCompiling() {
+        let model = makeFullModel()
+        model.showList()
+        _ = model.handle(.command(AppModel.actionsChord))
+        _ = model.handle(.down)
+        _ = model.handle(.down)
+        _ = model.handle(.enter([]))
+        #expect(model.mode == .actionSettings("remind"))
+        model.actions = model.actions.map { action in
+            var action = action
+            if action.id == "remind" { action.manifest = nil }
+            return action
+        }
+        #expect(model.handle(.down) == .handled)
         #expect(model.mode == .actions)
     }
 

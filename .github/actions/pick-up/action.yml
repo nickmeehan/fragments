@@ -1,4 +1,3 @@
-# What a job this one needs made (.github/actions/hand-down), put where that job had it.
 name: Pick up
 description: Fetch the folders and files a job this one needs handed down.
 inputs:

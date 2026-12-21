@@ -1,6 +1,3 @@
-# A commit's pictures change only when the commit, the fixtures or the tour's script do, so they are drawn once and
-# kept under a name made from all three, and from the runner's image: pictures from two images are never held
-# against each other. A run on main keeps its own pictures under the same name, for the PRs that follow it.
 name: Base pictures
 description: A commit's pictures in tmp/renders/base, kept from an earlier run or drawn now and kept.
 inputs:
@@ -42,8 +39,8 @@ runs:
       env:
         OF: ${{ inputs.of }}
       run: bin/renders base "$OF"
-    # A tour that stopped early is not kept: the next run draws it again rather than inherit the gap.
-    - if: >-
+    - name: Keep the pictures, unless the tour stopped early
+      if: >-
         ${{ inputs.draw == 'true' && steps.kept.outputs.cache-hit != 'true'
         && hashFiles('tmp/renders/base/error.txt') == '' }}
       uses: actions/cache/save@v4
