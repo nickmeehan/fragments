@@ -286,7 +286,8 @@ private func lengthPrefixed(_ id: String) -> String {
             "leveldb/000507.log": bytes(
                 lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "N", filler, first, filler,
                 "e:cse_01BBBBBBBBBBBBBBBBBBBBBB\"", filler, "buy stamps on the way home"),
-            "blob/a7/8f/8fea": bytes(String(repeating: filler, count: 9), "the end"),
+            "blob/a7/8f/8fea": bytes(
+                lengthPrefixed("cse_01CCCCCCCCCCCCCCCCCCCCCC"), "N", String(repeating: filler, count: 9), "the end"),
         ])
         #expect(Cowork.taskID(startingWith: first + "\nmore", in: cache) == "cse_01AAAAAAAAAAAAAAAAAAAAAA")
         #expect(Cowork.taskID(startingWith: "buy stamps on the way home", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
@@ -300,9 +301,11 @@ private func lengthPrefixed(_ id: String) -> String {
         twoByte.append("Café — the Q4 invoice".data(using: .utf16LittleEndian)!)
         let cache = try claudeCache([
             "a": twoByte, "b": bytes(#"{"id":"cse_01BBBBBBBBBBBBBBBBBBBBBB","prompt":"Ask \"Arbor\" why"}"#),
+            "c": bytes(#"{"id":"cse_01CCCCCCCCCCCCCCCCCCCCCC","prompt":"Split C:\\Users in two"}"#),
         ])
         #expect(Cowork.taskID(startingWith: "Café — the Q4 invoice", in: cache) == "cse_01AAAAAAAAAAAAAAAAAAAAAA")
         #expect(Cowork.taskID(startingWith: "Ask \"Arbor\" why", in: cache) == "cse_01BBBBBBBBBBBBBBBBBBBBBB")
+        #expect(Cowork.taskID(startingWith: #"Split C:\Users in two"#, in: cache) == "cse_01CCCCCCCCCCCCCCCCCCCCCC")
     }
 
     @Test func idsAreReadWholeAndNoFurther() {
@@ -434,6 +437,14 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(calls.suffix(2) == ["client list --json", "-C client:app do session.select session_id=session:new"])
     }
 
+    @Test func startHandsBackASessionRexWontRename() throws {
+        var titled = sample
+        titled.title = "Login bug"
+        let session = try rex("select-fails").start(titled)
+        #expect(session.id == "session:new")
+        #expect(log.contains("session rename -- session:new Login bug"))
+    }
+
     @Test func attachShowsTheSessionWhileItIsAlive() throws {
         let fromBeforeResume = Session(id: "sid", folder: "/p")
         let kept = try rex("alive").attach(sample, to: fromBeforeResume)
@@ -476,6 +487,7 @@ private func lengthPrefixed(_ id: String) -> String {
             calls.prefix(2) == [
                 "session inspect --json -- -fix it's broken", "session inspect --json -- frag-20261111-090000-00ff",
             ])
+        #expect(calls.dropFirst(2).first?.hasPrefix("new frag-20261111-090000-00ff --cwd ") == true)
         #expect(calls.contains("session rename -- session:new -fix it's broken"))
     }
 
@@ -561,7 +573,8 @@ private func lengthPrefixed(_ id: String) -> String {
     }
 
     @Test func theSessionIdIsFoundInWhateverRexPrintsAroundIt() {
-        let output = "zprofile says hi\n" + #"{"ok": true, "session_id" : "S-1", "label": "frag-1"}"# + "\nbye\n"
+        let output =
+            "{zprofile says hi}\n" + #"{"ok": true, "session_id" : "S-1", "label": "frag-1"}"# + "\n{bye}\n"
         #expect(Rex.sessionID(in: output) == "S-1")
         #expect(Rex.sessionID(in: "no session here") == nil)
     }

@@ -23,14 +23,35 @@ class WorkflowTest < Minitest::Test
     assert_operator ci.dig("env", "UI_MACS") + 1, :<=, MACS_GITHUB_RUNS_AT_ONCE
   end
 
-  def test_the_project_is_generated_before_its_files_are_timed
-    runs = ci["jobs"].values.flat_map { |job| job.fetch("steps", []) }.filter_map { |step| step["run"] }
-    both = runs.map { |run| run[%r{bin/ci ([\w -]+)}, 1].to_s.split }.select { |names| names.include?("mtimes") }
-    refute_empty both
-    both.each do |names|
-      next unless names.include?("xcodegen")
+  def bin_ci_steps_by_default(arguments)
+    script = File.read(File.join(ROOT, "bin/ci"), encoding: "UTF-8")
+    script[/^  #{Regexp.escape(arguments)}\) steps=\(([^)]*)\)/, 1].split
+  end
 
-      assert_operator names.index("xcodegen"), :<, names.index("mtimes"), names.join(" ")
+  def project_steps(run)
+    run.scan(%r{(?<![\w/.-])bin/(ci|renders)(?![\w-])((?:[ \t]+[\w-]+)*)}).flat_map do |script, arguments|
+      names = arguments.split
+      if script == "renders"
+        next [nil, "build", "--against"].include?(names.first) ? [:generate] : []
+      end
+
+      names = bin_ci_steps_by_default(names.empty? ? '""' : "--ui") if names.empty? || names == ["--ui"]
+      names.filter_map { |name| { "xcodegen" => :generate, "mtimes" => :time }[name] }
+    end
+  end
+
+  def test_the_project_is_generated_before_its_files_are_timed
+    timed = ci["jobs"].transform_values do |job|
+      job.fetch("steps", []).filter_map { |step| step["run"] }.flat_map { |run| project_steps(run) }
+    end
+    timed = timed.select { |_, order| order.include?(:time) }
+    refute_empty timed
+    timed.each do |job, order|
+      next unless order.include?(:generate)
+
+      assert_operator order.index(:generate), :<, order.index(:time),
+                      "#{job}: xcodegen writes the project anew, so it runs before mtimes times the files; " \
+                      "once it has, --use-cache leaves the project be (#{order.join(" ")})"
     end
   end
 

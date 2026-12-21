@@ -685,6 +685,21 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.fragments.count == 2)
     }
 
+    @Test func aNewTitleThatNoLongerMatchesTheFilterKeepsTheSelectionInTheList() throws {
+        let model = makeModel()
+        try model.store.save(Fragment(id: "20260101-000001-0000", text: "stamps", title: "Errand A"))
+        try model.store.save(Fragment(id: "20260101-000002-0000", text: "venues", title: "Errand B"))
+        model.showList()
+        model.setListFilter("errand")
+        #expect(model.handle(.down) == .handled)
+        #expect(model.selection == 1)
+        _ = model.handle(.command(AppModel.titleChord))
+        model.titleDraft = "Post office"
+        #expect(model.handle(.enter([])) == .handled)
+        #expect(model.shown.map(\.id) == ["20260101-000002-0000"])
+        #expect(model.shown.indices.contains(model.selection))
+    }
+
     @Test func aLaunchWhoseActionIsGoneOpensAsANote() throws {
         let model = makeFullModel()
         try model.store.save(

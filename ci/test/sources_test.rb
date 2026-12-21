@@ -9,6 +9,25 @@ class SourcesTest < Minitest::Test
     File.read(File.join(ROOT, path), encoding: "UTF-8")
   end
 
+  def app_sources_matching(pattern)
+    Dir[File.join(ROOT, "Fragments", "**/*.swift")].sort.flat_map do |path|
+      source = File.read(path, encoding: "UTF-8")
+      source.to_enum(:scan, pattern).map { "#{path.delete_prefix("#{ROOT}/")}: #{Regexp.last_match[0]}" }
+    end
+  end
+
+  def test_nothing_asks_is_key_window_which_a_non_activating_panel_answers_false_while_the_app_is_inactive
+    assert_empty app_sources_matching(/\bisKeyWindow\b/),
+                 "ask the event which window it is for (event.window === panel), as the panel's key monitor does"
+  end
+
+  def test_nothing_quits_another_app_by_apple_event_which_needs_a_privacy_grant
+    terminating = app_sources_matching(/[\w$.?!]*\.terminate\(\s*\)|\bforceTerminate\(/)
+    assert_empty terminating.reject { |found| found.match?(/[\s.]process\.terminate\(\s*\)\z/) },
+                 "NSRunningApplication's terminate() and forceTerminate() send an Apple Event: kill(pid, SIGTERM) " \
+                 "needs no grant, and a Process is stopped as `process.terminate()`"
+  end
+
   def test_nothing_changes_the_process_environment_a_process_starts_with
     swift = %w[Fragments FragmentsCore FragmentsUITests].flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }
     changing = swift.select { |path| File.read(path, encoding: "UTF-8").match?(/\b(setenv|unsetenv|putenv)\(/) }
