@@ -69,8 +69,9 @@ jobs:
         with:
           name: app
           path: >-
-            build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions FragmentsCore/Actions
-            FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction fixtures/actions fixtures/dictation
+            build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions .github/actions/no-icon-service
+            FragmentsCore/Actions FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction
+            fixtures/actions fixtures/dictation
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
