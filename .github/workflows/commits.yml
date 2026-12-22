@@ -11,9 +11,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
-      - run: bin/ci commits
-      - env:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint the PR's title, the only message a squash merge puts on main
+        env:
           TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$TITLE" | bin/check-commit-msg -
+        run: printf '%s\n' "$TITLE" | pnpm exec commitlint --verbose
