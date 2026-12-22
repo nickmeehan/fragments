@@ -17,9 +17,9 @@ runs:
           ${{ hashFiles('FragmentsCore/Actions/**', 'FragmentsCore/Dictation/**',
           'FragmentsCore/Sources/FragmentsAction/**', 'fixtures/actions/**', 'fixtures/dictation/**') }}
       run: |
-        echo "image=compiled-actions-$ImageOS-$ImageVersion-" >> "$GITHUB_OUTPUT"
-        echo "os=compiled-actions-$ImageOS-" >> "$GITHUB_OUTPUT"
-        echo "key=compiled-actions-$ImageOS-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
+        echo "image=compiled-actions-$ImageOS-$RUNNER_ARCH-$ImageVersion-" >> "$GITHUB_OUTPUT"
+        echo "os=compiled-actions-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+        echo "key=compiled-actions-$ImageOS-$RUNNER_ARCH-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
     - id: kept
       uses: actions/cache/restore@v4
       with:

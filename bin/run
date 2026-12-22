@@ -3,6 +3,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bin/setup
 xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
-  -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build
+  -derivedDataPath build/DerivedData -destination platform=macOS,arch="$(uname -m)" -quiet build
 pkill -x Fragments 2>/dev/null || true
 open -n build/DerivedData/Build/Products/Debug/Fragments.app --args "$@"

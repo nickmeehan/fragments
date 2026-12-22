@@ -29,9 +29,9 @@ runs:
         NAME: ${{ inputs.name }}
         SOURCES: ${{ inputs.sources }}
       run: |
-        echo "image=kept-build-$NAME-$ImageOS-$ImageVersion-" >> "$GITHUB_OUTPUT"
-        echo "os=kept-build-$NAME-$ImageOS-" >> "$GITHUB_OUTPUT"
-        echo "key=kept-build-$NAME-$ImageOS-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
+        echo "image=kept-build-$NAME-$ImageOS-$RUNNER_ARCH-$ImageVersion-" >> "$GITHUB_OUTPUT"
+        echo "os=kept-build-$NAME-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+        echo "key=kept-build-$NAME-$ImageOS-$RUNNER_ARCH-$ImageVersion-$SOURCES" >> "$GITHUB_OUTPUT"
     - id: kept
       uses: actions/cache/restore@v4
       with:

@@ -10,14 +10,14 @@ env:
   UI_MACS: 4
 jobs:
   lint:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci format lint comments renders-tests ci-tests
 
   core:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}
@@ -80,7 +80,7 @@ jobs:
   ui-tests:
     name: ui tests ${{ matrix.mac.name }}
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 20
     permissions:
       contents: read
@@ -125,7 +125,7 @@ jobs:
   ui:
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
@@ -163,7 +163,7 @@ jobs:
           delete-merged: true
 
   renders:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: read

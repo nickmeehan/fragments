@@ -13,7 +13,7 @@ build() {
       OTHER_LDFLAGS='$(inherited) -fprofile-instr-generate' ENABLE_DEBUG_DYLIB=NO)
   fi
   (cd "$tree" && bin/setup && xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug \
-    -derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64 -quiet build \
+    -derivedDataPath build/DerivedData -destination platform=macOS,arch="$(uname -m)" -quiet build \
     COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO ${settings[@]+"${settings[@]}"})
 }
 
