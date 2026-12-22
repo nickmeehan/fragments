@@ -103,6 +103,7 @@ jobs:
           path: tmp
       - run: tar -xf tmp/app.tar
       - uses: ./.github/actions/compiled-actions
+      - uses: ./.github/actions/no-icon-service
       - name: Wait for automation mode
         run: |
           for _ in $(seq 300); do [ -e "$RUNNER_TEMP/automation.status" ] && break; sleep 0.2; done
@@ -188,10 +189,7 @@ jobs:
       - uses: ./.github/actions/xcodegen
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
-      - name: Switch off macOS's icon service, which crashes on GitHub's Intel Macs and hangs any app that asks for an icon
-        run: |
-          launchctl disable "gui/$UID/com.apple.iconservices.iconservicesagent"
-          launchctl bootout "gui/$UID/com.apple.iconservices.iconservicesagent"
+      - uses: ./.github/actions/no-icon-service
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
