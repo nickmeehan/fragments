@@ -73,6 +73,14 @@ class WorkflowTest < Minitest::Test
     assert_equal false, workflow("release.yml").dig("concurrency", "cancel-in-progress")
   end
 
+  def test_a_change_to_anything_the_app_is_built_from_can_release_it
+    project = YAML.load_file(File.join(ROOT, "project.yml"))
+    folders = project.dig("targets", "Fragments", "sources") + project["packages"].values
+    built_from = folders.map { |folder| "#{folder["path"]}/a.swift" } + ["project.yml"]
+    watched = workflow("release.yml").dig(true, "push", "paths")
+    built_from.each { |path| assert watched.any? { |glob| File.fnmatch?(glob, path) }, "release.yml never sees #{path}" }
+  end
+
   def test_bin_ci_names_every_step_it_has
     script = File.read(File.join(ROOT, "bin/ci"), encoding: "UTF-8")
     steps = script.scan(/^    ([\w-]+)\)/).flatten

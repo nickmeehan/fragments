@@ -2,16 +2,19 @@ name: Release
 on:
   push:
     branches: [main]
+    paths:
+      - Fragments/**
+      - FragmentsCore/**
+      - '!FragmentsCore/Tests/**'
+      - project.yml
   workflow_dispatch:
-    inputs:
-      version:
-        description: Release this version instead of the computed one, e.g. 1.0.0
-        type: string
 concurrency:
   group: release
   cancel-in-progress: false
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -20,26 +23,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
-      - id: next
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [ -n "$VERSION" ]; then echo "version=$VERSION"; else bin/next-version; fi >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Work out the next version, if there is one, before taking a Mac
+        id: next
+        run: pnpm exec semantic-release --dry-run
   release:
     needs: version
     if: needs.version.outputs.version != ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: bin/setup
-      - name: Build
-        run: >
-          xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Release
-          -derivedDataPath build/DerivedData -destination 'generic/platform=macOS' -quiet
-          MARKETING_VERSION="${{ needs.version.outputs.version }}" build
-      - run: ditto -c -k --keepParent build/DerivedData/Build/Products/Release/Fragments.app Fragments.zip
-      - run: gh release create "v${{ needs.version.outputs.version }}" Fragments.zip --generate-notes --target "$GITHUB_SHA"
-        env:
-          GH_TOKEN: ${{ github.token }}
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, tag it and publish it
+        run: pnpm exec semantic-release

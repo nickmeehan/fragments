@@ -3,6 +3,8 @@ Fragments/Info.plist
 Fragments/Fragments.entitlements
 build/
 DerivedData/
+node_modules/
+Fragments.zip
 .build/
 .swiftpm/
 xcuserdata/

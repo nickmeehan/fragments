@@ -8,8 +8,24 @@ step() {
   if "$@" > tmp/ci_step.log 2>&1; then
     echo "✅ $name"
   else
-    echo "❌ $name"; tail -60 tmp/ci_step.log; annotate; failed=1
+    echo "❌ $name"; tail -60 tmp/ci_step.log; next_move "$name"; annotate; failed=1
   fi
+}
+next_move() {
+  case $1 in
+    "lint") echo "   format already changed what it could: what's left is a rule. Change the code." ;;
+    "core tests")
+      echo "   A failing test is a spec. One suite at a time:"
+      echo "   swift test --package-path FragmentsCore --filter <Suite>"
+      ;;
+    "renders tests") echo "   One file at a time: ruby renders/test/<name>_test.rb" ;;
+    "ci tests") echo "   One file at a time: ruby ci/test/<name>_test.rb" ;;
+    "app build" | "app and ui tests build")
+      echo "   A Swift 6 concurrency error means a value crossed an isolation boundary: make it Sendable, or keep the"
+      echo "   work on the main actor."
+      ;;
+    "ui tests") echo "   In CI, the result bundles: gh run download <run id> -n ui-test-results" ;;
+  esac
 }
 annotate() {
   if [ -n "${GITHUB_ACTIONS:-}" ] && command -v xcbeautify > /dev/null; then
