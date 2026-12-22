@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Fragments: a macOS menu-bar app (Swift 6, SwiftUI + AppKit, macOS 14+) for hotkey-driven capture of thoughts that
-become notes or Claude Code sessions. "Done" means `bin/ci` is green: run it before yielding work. Most rules are
-enforced by tooling (hooks, `bin/ci` and its tests); this file holds only what a machine can't check.
+become notes or Claude Code sessions. Most rules are enforced by tooling (hooks, `bin/ci` and its tests); this file
+holds only what a machine can't check.
 
 ## Before you change it
 
@@ -31,8 +31,5 @@ Check each layer your change can break, cheapest first, and say in the PR what y
   refactor; don't do it unbidden.
 - New module or interface? Sketch two approaches and pick with reasons (design-it-twice).
 - State and decisions go in `FragmentsCore/`, where they're tested; `Fragments/` only performs them.
-- One logical change per commit.
 - Never weaken a gate to get green. Genuinely blocked? Stop and surface it with your analysis instead of routing
   around.
-- Anything that needs the user's hands (Xcode sign-in, an OS upgrade for Rex) goes in your final message, with what
-  to verify once it's done.
