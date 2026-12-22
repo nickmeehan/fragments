@@ -189,7 +189,17 @@ jobs:
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
       - name: Tour the app for a picture of every screen and what had run by each
-        run: bin/renders tour
+        run: |
+          (
+            sleep 120
+            pid=$(pgrep -x Fragments | head -1)
+            [ -z "$pid" ] || sample "$pid" 3 -file "$RUNNER_TEMP/stuck.txt" > /dev/null
+            system_profiler SPDisplaysDataType > "$RUNNER_TEMP/displays.txt"
+          ) &
+          bin/renders tour
+          wait
+          cat "$RUNNER_TEMP/displays.txt"
+          [ ! -e "$RUNNER_TEMP/stuck.txt" ] || sed -n '1,260p' "$RUNNER_TEMP/stuck.txt"
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
