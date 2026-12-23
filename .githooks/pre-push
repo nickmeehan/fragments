@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+require "open3"
+
+pushed = $stdin.read.lines.map(&:split).filter_map { |_, commit, *| commit unless commit.match?(/\A0+\z/) }
+`git rev-parse --local-env-vars`.split.each { |name| ENV.delete(name) }
+git_dir = File.expand_path(`git rev-parse --git-common-dir`.strip)
+checkout = File.join(git_dir, "push-check")
+passed = File.join(git_dir, "push-check-passed")
+
+def git(*arguments)
+  out, status = Open3.capture2e("git", *arguments)
+  abort "Not pushed: git #{arguments.join(" ")} failed.\n#{out}" unless status.success?
+  out.strip
+end
+
+def put_commit_in(checkout, commit)
+  unless File.exist?(File.join(checkout, ".git"))
+    git("worktree", "prune")
+    git("worktree", "add", "-q", "--detach", "--no-checkout", checkout, commit)
+  end
+  git("-C", checkout, "checkout", "-q", "--force", "--detach", commit)
+  git("-C", checkout, "clean", "-q", "-ffd")
+end
+
+File.open("#{passed}.lock", File::CREAT | File::RDWR) do |lock|
+  lock.flock(File::LOCK_EX)
+  pushed.map { |commit| git("rev-parse", "#{commit}^{commit}") }.uniq.each do |commit|
+    next if File.exist?(passed) && File.readlines(passed, chomp: true).include?(commit)
+
+    put_commit_in(checkout, commit)
+    next unless File.executable?(File.join(checkout, "bin/ci"))
+
+    warn "Checking #{git("log", "-1", "--format=%h %s", commit)} before it is pushed. The first check builds from nothing."
+    unless system("bin/ci", chdir: checkout, in: File::NULL, out: :err)
+      abort "Not pushed: bin/ci is red for #{commit[0, 7]}. Fix it, commit, and push again."
+    end
+    File.write(passed, "#{commit}\n", mode: "a")
+  end
+end

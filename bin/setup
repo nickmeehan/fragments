@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ -z "${CI:-}" ] && git rev-parse --git-dir > /dev/null 2>&1; then git config core.hooksPath .githooks; fi
 [ "$(uname)" = Darwin ] || exec ci/linux-swift.sh
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --use-cache --quiet
