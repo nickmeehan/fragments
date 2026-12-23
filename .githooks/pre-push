@@ -27,10 +27,12 @@ File.open("#{passed}.lock", File::CREAT | File::RDWR) do |lock|
   pushed.map { |commit| git("rev-parse", "#{commit}^{commit}") }.uniq.each do |commit|
     next if File.exist?(passed) && File.readlines(passed, chomp: true).include?(commit)
 
+    first_time = !File.exist?(checkout)
     put_commit_in(checkout, commit)
     next unless File.executable?(File.join(checkout, "bin/ci"))
 
-    warn "Checking #{git("log", "-1", "--format=%h %s", commit)} before it is pushed. The first check builds from nothing."
+    warn "Checking #{git("log", "-1", "--format=%h (%s)", commit)} before it is pushed."
+    warn "This is the first check here, so it builds from nothing." if first_time
     unless system("bin/ci", chdir: checkout, in: File::NULL, out: :err)
       abort "Not pushed: bin/ci is red for #{commit[0, 7]}. Fix it, commit, and push again."
     end
