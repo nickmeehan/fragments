@@ -43,7 +43,10 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   build:
-    runs-on: macos-latest
+    runs-on: &mac >-
+      ${{ !github.event.pull_request.head.repo.fork
+      && fromJSON('{"1":"macos-latest","2":"avrea-macos-26-8-vcpu","3":"macos-latest","4":"macos-latest"}')[github.run_attempt]
+      || 'macos-latest' }}
     timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}
@@ -88,7 +91,7 @@ jobs:
   ui-tests:
     name: ui tests ${{ matrix.mac.name }}
     needs: build
-    runs-on: macos-latest
+    runs-on: *mac
     timeout-minutes: 20
     permissions:
       contents: read
@@ -171,7 +174,7 @@ jobs:
           delete-merged: true
 
   renders:
-    runs-on: macos-latest
+    runs-on: *mac
     timeout-minutes: 30
     permissions:
       contents: read

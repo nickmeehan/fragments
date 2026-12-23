@@ -9,7 +9,7 @@ class WorkflowTest < Minitest::Test
   MACS_GITHUB_RUNS_AT_ONCE = 5
 
   def workflow(name)
-    YAML.load_file(File.join(ROOT, ".github/workflows", name))
+    YAML.load_file(File.join(ROOT, ".github/workflows", name), aliases: true)
   end
 
   def ci
@@ -69,6 +69,12 @@ class WorkflowTest < Minitest::Test
   def test_every_job_on_ubuntu_that_answers_for_a_mac_is_known_to_what_asks_again
     answering = ci["jobs"].select { |_, job| job["runs-on"] == "ubuntu-latest" }.keys
     assert_equal Macs::ANSWER_FOR_OTHER_JOBS, answering
+  end
+
+  def test_the_jobs_that_open_the_app_ask_the_same_macs_and_github_first
+    asked = %w[build ui-tests renders].map { |job| ci.dig("jobs", job, "runs-on") }
+    assert_equal 1, asked.uniq.size
+    assert_equal "macos-latest", Macs::LADDER.first
   end
 
   def test_the_report_waits_longer_than_renders_can_take

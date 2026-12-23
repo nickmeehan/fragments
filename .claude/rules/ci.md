@@ -24,7 +24,9 @@ paths:
   which makes the app they open: on GitHub's Intel Macs, macOS freezes apps (actions/runner-images#14751) and takes
   their focus.
 - GitHub cancels a job no Mac took in 15 minutes, and the run goes red. `macs` (`ci/macs.rb`) watches every run and asks
-  twice more for the jobs that were dropped. A job that ran and failed, or a run somebody cancelled, it leaves alone.
+  again for the jobs that got no Mac. `runs-on` says whose Macs each attempt asks: GitHub, then Avrea, then GitHub
+  twice more. Where the next attempt asks somewhere else, `macs` stops waiting after 3 minutes. A job that ran and
+  failed, or a run somebody cancelled, it leaves alone. A fork's PR only ever asks GitHub.
   A job that answers for others on ubuntu fails when theirs was dropped, so that it is asked for again with them, and
   is named in `ANSWER_FOR_OTHER_JOBS`.
 - GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
