@@ -63,7 +63,7 @@ module Macs
       end
       names = dropped(jobs).map { |job| job["name"] }.join(", ")
       case verdict(run, jobs, moving_on: moving_on)
-      when :over then return "ci ended #{run["conclusion"]} on attempt #{run["run_attempt"]}, and not for want of a Mac."
+      when :over then return "ci ended #{run["conclusion"]} on attempt #{run["run_attempt"]}. No job is still short of a Mac."
       when :no_mac then abort "::error::No Mac anywhere for #{names}, #{LADDER.size} times over. Re-run ci's failed jobs later."
       end
       return "A newer commit's ci run has taken over." if superseded?(github, id, branch, event)
