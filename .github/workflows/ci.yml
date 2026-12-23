@@ -10,14 +10,14 @@ env:
   UI_MACS: 4
 jobs:
   lint:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: bin/ci format lint comments renders-tests ci-tests
 
   core:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
