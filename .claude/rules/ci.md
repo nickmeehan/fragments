@@ -17,6 +17,8 @@ paths:
   which job runs which.
 - What comes out the same from one run to the next is kept under a name made from everything it was made from
   (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
+- `linux` runs `bin/ci` as an agent's Linux box does, so a change made on a Mac can't break it there. It takes no Mac
+  and replaces nothing: `core` still runs on a Mac, where the app does.
 - `lint` and `core` run on Intel Macs (`macos-26-intel`). In December 2026 GitHub ran short of Apple silicon ones and
   dropped any job that waited 15 minutes for one. Jobs that open the app stay on Apple silicon, and so does `build`,
   which makes the app they open: on GitHub's Intel Macs, macOS freezes apps (actions/runner-images#14751) and takes

@@ -32,6 +32,10 @@ annotate() {
     xcbeautify --quieter --renderer github-actions < tmp/ci_step.log || true
   fi
 }
+on_a_mac() { [ "$(uname)" = Darwin ]; }
+needs_a_mac() { case $1 in xcodegen | build | ui-build | ui-test) return 0 ;; *) return 1 ;; esac; }
+swift_format=(swift-format)
+if on_a_mac; then swift_format=(xcrun swift-format); fi
 swift_sources=(Fragments FragmentsCore/Sources FragmentsCore/Actions FragmentsCore/Tests FragmentsUITests)
 destination=(-derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64)
 xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug "${destination[@]}" -quiet
@@ -50,11 +54,16 @@ ui_test() {
 }
 
 run() {
+  if needs_a_mac "$1" && ! on_a_mac; then
+    echo "❌ $1 needs a Mac"
+    failed=1
+    return
+  fi
   case $1 in
     xcodegen) step "xcodegen" bin/setup ;;
     mtimes) step "mtimes" ruby ci/mtimes.rb ;;
-    format) step "format" xcrun swift-format format --in-place --recursive "${swift_sources[@]}" ;;
-    lint) step "lint" xcrun swift-format lint --strict --recursive "${swift_sources[@]}" ;;
+    format) step "format" "${swift_format[@]}" format --in-place --recursive "${swift_sources[@]}" ;;
+    lint) step "lint" "${swift_format[@]}" lint --strict --recursive "${swift_sources[@]}" ;;
     comments) step "comments" bin/check-comments --doc-comments FragmentsCore/Sources/FragmentsAction ;;
     core) step "core tests" swift test --package-path FragmentsCore ;;
     renders-tests) step "renders tests" ruby_tests renders ;;
@@ -79,6 +88,12 @@ case "${1:-}" in
   --ui) steps=(xcodegen ui-build ui-test) ;;
   *) steps=("$@") ;;
 esac
-for name in "${steps[@]}"; do run "$name"; done
+left_to_ci=()
+for name in "${steps[@]}"; do
+  if [ $# = 0 ] && needs_a_mac "$name" && ! on_a_mac; then left_to_ci+=("$name"); else run "$name"; fi
+done
+if [ ${#left_to_ci[@]} -gt 0 ]; then
+  echo "⏭️  not checked here, as they need a Mac: ${left_to_ci[*]}, the UI tests and the renders. CI runs them."
+fi
 rm -f tmp/ci_step.log
 exit $failed

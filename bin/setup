@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ "$(uname)" = Darwin ] || exec ci/linux-swift.sh
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --use-cache --quiet
