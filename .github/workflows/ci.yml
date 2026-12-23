@@ -304,6 +304,10 @@ jobs:
               fi
             fi
             if [ "$code" != 000 ] && [ "$(jq -r '.status // ""' <<< "$job")" = completed ]; then
+              if [ "$(jq -r '"\(.conclusion) \(.runner_id // 0)"' <<< "$job")" = "cancelled 0" ]; then
+                echo "::error::The renders job got no Mac. This job runs again when that one does."
+                exit 1
+              fi
               echo "The renders job ended without keeping its pictures: nothing to report."
               exit 0
             fi
