@@ -43,7 +43,7 @@ module Macs
       jobs = github.get("actions/runs/#{id}/jobs?per_page=100")["jobs"]
       names = dropped(jobs).map { |job| job["name"] }.join(", ")
       case verdict(run, jobs)
-      when :over then return "ci ended #{run["conclusion"]} on attempt #{run["run_attempt"]}, and not for want of a Mac."
+      when :over then return "ci ended #{run["conclusion"]} on attempt #{run["run_attempt"]}. No job is still short of a Mac."
       when :no_mac then abort "::error::GitHub had no Mac for #{names}, #{ATTEMPTS} times over. Re-run ci's failed jobs later."
       end
       return "A newer commit's ci run has taken over." if superseded?(github, id, branch, event)
