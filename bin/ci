@@ -33,7 +33,7 @@ annotate() {
   fi
 }
 swift_sources=(Fragments FragmentsCore/Sources FragmentsCore/Actions FragmentsCore/Tests FragmentsUITests)
-destination=(-derivedDataPath build/DerivedData -destination platform=macOS,arch="$(uname -m)")
+destination=(-derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64)
 xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug "${destination[@]}" -quiet
   COMPILER_INDEX_STORE_ENABLE=NO SDK_STAT_CACHE_ENABLE=NO)
 

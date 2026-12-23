@@ -344,14 +344,14 @@ private final class Tour {
         var image: CGImage
         if let wait {
             try await Task.sleep(for: wait)
-            image = try await capture(id)
+            image = try capture(id)
         } else {
             let latest = ContinuousClock.now + .milliseconds(700)
             try await Task.sleep(for: .milliseconds(150))
-            image = try await capture(id)
+            image = try capture(id)
             while ContinuousClock.now < latest {
                 try await Task.sleep(for: .milliseconds(100))
-                let next = try await capture(id)
+                let next = try capture(id)
                 let still = !next.isClear && next.pixels == image.pixels
                 image = next
                 if still { break }
@@ -359,32 +359,21 @@ private final class Tour {
         }
         for _ in 0..<20 where image.isClear {
             try await Task.sleep(for: .milliseconds(100))
-            image = try await capture(id)
+            image = try capture(id)
         }
         try save(image, as: name)
     }
 
     private func image(_ window: CGWindowID, as name: String) throws {
-        guard let image = glimpse(window) else { throw unseen(window) }
-        try save(image, as: name)
+        try save(capture(window), as: name)
     }
 
-    private func capture(_ window: CGWindowID) async throws -> CGImage {
-        for _ in 0..<20 {
-            if let image = glimpse(window) { return image }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        throw unseen(window)
-    }
-
-    private func glimpse(_ window: CGWindowID) -> CGImage? {
-        CGWindowListCreateImage(.null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution])
-    }
-
-    private func unseen(_ window: CGWindowID) -> Problem {
-        let isShown = NSApp.window(withWindowNumber: Int(window))?.isVisible ?? false
-        let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "no app"
-        return Problem("no picture of a window that is \(isShown ? "on screen" : "hidden"), with \(front) in front")
+    private func capture(_ window: CGWindowID) throws -> CGImage {
+        guard
+            let image = CGWindowListCreateImage(
+                .null, .optionIncludingWindow, window, [.boundsIgnoreFraming, .bestResolution])
+        else { throw CocoaError(.featureUnsupported) }
+        return image
     }
 
     private func save(_ image: CGImage, as name: String) throws {

@@ -35,7 +35,7 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   build:
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}
@@ -69,9 +69,8 @@ jobs:
         with:
           name: app
           path: >-
-            build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions .github/actions/no-icon-service
-            FragmentsCore/Actions FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction
-            fixtures/actions fixtures/dictation
+            build/DerivedData/Build/Products bin/ci ci .github/actions/compiled-actions FragmentsCore/Actions
+            FragmentsCore/Dictation FragmentsCore/Sources/FragmentsAction fixtures/actions fixtures/dictation
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
         uses: actions/cache/save@v4
         with:
@@ -81,7 +80,7 @@ jobs:
   ui-tests:
     name: ui tests ${{ matrix.mac.name }}
     needs: build
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -104,7 +103,6 @@ jobs:
           path: tmp
       - run: tar -xf tmp/app.tar
       - uses: ./.github/actions/compiled-actions
-      - uses: ./.github/actions/no-icon-service
       - name: Wait for automation mode
         run: |
           for _ in $(seq 300); do [ -e "$RUNNER_TEMP/automation.status" ] && break; sleep 0.2; done
@@ -127,7 +125,7 @@ jobs:
   ui:
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
@@ -165,7 +163,7 @@ jobs:
           delete-merged: true
 
   renders:
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -190,7 +188,6 @@ jobs:
       - uses: ./.github/actions/xcodegen
       - name: Build the app to count every region of code that runs
         run: env -i HOME="$HOME" USER="$USER" PATH="$PATH" GITHUB_ACTIONS=true GITHUB_WORKSPACE="$GITHUB_WORKSPACE" bash -c 'bin/ci xcodegen mtimes && bin/renders build'
-      - uses: ./.github/actions/no-icon-service
       - name: Tour the app for a picture of every screen and what had run by each
         run: bin/renders tour
       - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
