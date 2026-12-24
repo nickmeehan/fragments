@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Fragments</title>
+<meta name="description" content="What Fragments keeps on your Mac, what it sends, and what this site collects.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="../text.css">
+<script src="../analytics.js"></script>
+</head>
+<body>
+<main class="page">
+<header class="bar"><a class="lk" href="../"><img class="mk-l" src="../mark-on-wash.svg" alt=""><img class="mk-d" src="../mark-on-sumi.svg" alt="">Fragments</a><span class="links"><a href="../#s3">How it works</a><a href="../#s6">Install</a><a href="https://github.com/nickmeehan/fragments">Source</a></span></header>
+<article>
+<h1>Privacy policy</h1>
+<p class="meta">Last updated December 23, 2026</p>
+
+<p>The privacy of your data (and it is your data, not ours!) is a big deal to us. In this policy, we lay out: what data we collect and why; how your data is handled; and your rights with respect to your data. We promise we never sell your data: never have, never will.</p>
+<p>This policy applies to Fragments, the Mac app, and this site, both run by Meehan Technologies LLC ("we", "us").</p>
+
+<h2>What we collect and why</h2>
+<p>Our guiding principle is to collect only what we need. Here's what that means in practice:</p>
+
+<h3>Your fragments</h3>
+<p>Fragments is local-first. Your fragments, your actions and your settings stay on your Mac, in <code>~/.fragments</code> (or the folder you chose) and in macOS's preferences. We never receive them.</p>
+
+<h3>App usage</h3>
+<p>To learn how often Fragments is used, the app sends these events to PostHog, and no others:</p>
+<ul>
+<li><code>app_start</code>: Fragments started.</li>
+<li><code>app_update</code>: Fragments started for the first time after updating itself.</li>
+<li><code>fragment_create</code>: you kept or sent a fragment. It says only where the fragment went: <code>note</code>, or the kind of action you sent it to, <code>open</code>, <code>run</code> or <code>launch</code>. It never says which action.</li>
+<li><code>session_resume</code>: you went back to a session from the list.</li>
+<li><code>$exception</code>: Fragments crashed. See Crash reports below.</li>
+</ul>
+<p>Each event also includes the app's version and your macOS version, and never the text of a fragment, a title or a file path. You can confirm all of this in the <a href="https://github.com/nickmeehan/fragments/blob/main/FragmentsCore/Sources/FragmentsCore/Usage.swift">source code</a>.</p>
+<p>Events carry a random identifier that the app creates when it launches and keeps only in memory, so we can't connect one launch to the next, or any launch to you. PostHog creates no profile for you and does not look up your location, and our project is set to discard IP addresses. You can turn this off at any time in Settings, under Usage; the app then sends nothing.</p>
+
+<h3>Crash reports</h3>
+<p>When any app crashes, macOS writes a report about it on your Mac. The next time Fragments starts, it reads its own new reports and sends a small part of each to PostHog: what kind of crash it was, the names of the functions that were running in Fragments and in macOS when it happened, the versions of Fragments and macOS, and when it happened. That's what it takes to find the bug and fix it.</p>
+<p>The rest of the report stays on your Mac: the identifier macOS keeps for your Mac, file paths, error messages, the other threads, and every other app's reports. Crash reports go under the same switch as usage events, with the same identifier that lasts one launch. A crash from while the switch is off is never sent, not even after you turn it back on.</p>
+
+<h3>Update checks</h3>
+<p>Every six hours the app asks GitHub for the list of Fragments releases, so it can tell you when a new version is out, and it downloads updates from GitHub. These requests include nothing about you beyond your IP address, and GitHub handles them under its own privacy statement.</p>
+
+<h3>Website interactions</h3>
+<p>We collect information about your browsing activity for analytics and statistical purposes. This includes your browser and operating system versions, which pages you visited, which links you clicked (including the download link), and which website referred you to us. We use PostHog for this; the data is processed and stored on PostHog's US cloud. The site itself is hosted on GitHub Pages and its typeface is served by Google Fonts, which see your IP address under their own policies.</p>
+
+<h3>Cookies</h3>
+<p>This site sets no cookies. Our analytics run in PostHog's cookieless mode: nothing is stored in your browser (no cookies, no local storage), and unique visitors are counted with a privacy-preserving hash computed on PostHog's servers, which rotates daily. That is why there is no cookie banner: there is nothing to consent to.</p>
+
+<h3>Tools you send fragments to</h3>
+<p>When you send a fragment to an action, it goes where that action sends it: Rex starts a Claude Code session with it, Cowork hands it to a Claude Cowork task, and your own actions do whatever you wrote them to do. A dictation tool such as Wispr Flow hears what you dictate. Those services handle your data under their own terms and privacy policies, and none of it passes through us.</p>
+
+<h2>When we access or disclose your information</h2>
+<p><strong>To provide the Services.</strong> One processor runs the analytics side of Fragments, and your data goes no further: PostHog (app usage, crash reports and site analytics).</p>
+<p><strong>Aggregated and de-identified data.</strong> We may aggregate and/or de-identify information collected through the Services and use it for any purpose, such as counting launches or how many fragments are kept as notes.</p>
+<p><strong>When required under applicable law.</strong> We are a US company and all data infrastructure is located in the US. Our policy is to not respond to government requests for data unless we are compelled by legal process.</p>
+<p>Finally, if Fragments is acquired by or merges with another company (we don't plan on that, but if it happens), we'll update this policy before any data is transferred or becomes subject to a different privacy policy.</p>
+
+<h2>Your rights with respect to your information</h2>
+<p>Privacy laws such as Europe's GDPR and California's CCPA give you rights over the personal information a company holds about you: to know what it is, to get a copy, to have it corrected or erased, and to object to how it's used. We strive to apply the same data rights to everyone, regardless of location, but we hold no personal information to apply them to. The app's events and crash reports carry an identifier that lasts one launch, and the site counts visitors with a hash that PostHog rotates daily, so there is nothing we could find, show you or erase as yours.</p>
+<p>Here's what you can do instead:</p>
+<ul>
+<li><strong>Stop the app sending anything.</strong> Turn off Share anonymous usage in Settings.</li>
+<li><strong>Stop the site counting your visit.</strong> A content blocker keeps PostHog's script from loading, and the site works the same without it.</li>
+<li><strong>Complain.</strong> If you think we've mishandled your data, you have the right to complain to your data protection authority.</li>
+</ul>
+<p>For everything else, <a href="https://github.com/nickmeehan/fragments/issues">open an issue on GitHub</a>.</p>
+
+<h2>How we secure your data</h2>
+<p>All data is encrypted via SSL/TLS when transmitted from the app or your browser to PostHog. We store no data on our own servers; it rests with PostHog, which publishes its own security practices and encrypts data at rest.</p>
+
+<h2>Data retention</h2>
+<p>Usage events, crash reports and site analytics are retained in PostHog for statistical use and to fix bugs. Nothing in them identifies you.</p>
+
+<h2>Location of site and data</h2>
+<p>The Services are operated in the United States. If you are located in the European Union, UK, or elsewhere outside of the United States, <strong>please be aware that the usage events, crash reports and analytics described here are transferred to and stored in the United States</strong>. By using the Services, you consent to this transfer.</p>
+
+<h2>Changes and questions</h2>
+<p>We may update this policy as needed to comply with relevant regulations and reflect any new practices. Whenever we make a significant change, we will refresh the date at the top of this page, and the app will never send anything this page doesn't describe. Have any questions, comments, or concerns about this policy, your data, or your rights? <a href="https://github.com/nickmeehan/fragments/issues">Open an issue on GitHub</a> and we'll be happy to try to answer them!</p>
+
+<p class="credit">Adapted from the <a href="https://github.com/basecamp/policies">Basecamp open-source policies</a> / <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+</article>
+<footer class="bar foot"><a class="lk" href="../"><img class="mk-l" src="../mark-on-wash.svg" alt=""><img class="mk-d" src="../mark-on-sumi.svg" alt="">Fragments</a><span class="links"><a href="./" aria-current="page">Privacy</a><a href="../terms/">Terms</a><a href="https://github.com/nickmeehan/fragments">Source</a></span></footer>
+</main>
+</body>
+</html>
