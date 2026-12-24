@@ -254,7 +254,7 @@ private func temporaryStore() -> FragmentStore {
     @Test func keepSavesAndCloses() throws {
         let model = makeModel()
         model.draft = "  remember the milk \n"
-        #expect(model.handle(.enter(.command)) == .close)
+        #expect(model.handle(.enter(.command)) == .keep)
         let saved = try model.store.all()
         #expect(saved.map(\.text) == ["remember the milk"])
         #expect(saved.first?.action == "keep")

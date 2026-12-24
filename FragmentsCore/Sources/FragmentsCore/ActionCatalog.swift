@@ -112,10 +112,11 @@ public struct ActionRun: Equatable, Sendable {
     public var input: ActionInput
     public var returnsSession: Bool
     public var appToBringForward: String?
+    public var usage: Usage?
 
     public init(
         name: String, program: URL, verb: ActionVerb = .start, input: ActionInput, returnsSession: Bool = false,
-        appToBringForward: String? = nil
+        appToBringForward: String? = nil, usage: Usage? = nil
     ) {
         self.name = name
         self.program = program
@@ -123,6 +124,7 @@ public struct ActionRun: Equatable, Sendable {
         self.input = input
         self.returnsSession = returnsSession
         self.appToBringForward = appToBringForward
+        self.usage = usage
     }
 }
 
