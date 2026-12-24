@@ -108,7 +108,7 @@ against() {
   esac
 }
 
-if [ -n "${CLAUDECODE:-}" ] && [[ "${1:-}" != build && "${1:-}" != report ]]; then
+if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ] && [[ "${1:-}" != build && "${1:-}" != report ]]; then
   echo "bin/renders takes over this Mac's screen. Push and open the PR: CI draws them." >&2
   exit 1
 fi
