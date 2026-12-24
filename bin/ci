@@ -34,8 +34,6 @@ annotate() {
 }
 on_a_mac() { [ "$(uname)" = Darwin ]; }
 needs_a_mac() { case $1 in xcodegen | build | ui-build | ui-test) return 0 ;; *) return 1 ;; esac; }
-swift_format=(swift-format)
-if on_a_mac; then swift_format=(xcrun swift-format); fi
 swift_sources=(Fragments FragmentsCore/Sources FragmentsCore/Actions FragmentsCore/Tests FragmentsUITests)
 destination=(-derivedDataPath build/DerivedData -destination platform=macOS,arch=arm64)
 xcb=(xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Debug "${destination[@]}" -quiet
@@ -62,8 +60,8 @@ run() {
   case $1 in
     xcodegen) step "xcodegen" bin/setup ;;
     mtimes) step "mtimes" ruby ci/mtimes.rb ;;
-    format) step "format" "${swift_format[@]}" format --in-place --recursive "${swift_sources[@]}" ;;
-    lint) step "lint" "${swift_format[@]}" lint --strict --recursive "${swift_sources[@]}" ;;
+    format) step "format" swift format format --in-place --recursive "${swift_sources[@]}" ;;
+    lint) step "lint" swift format lint --strict --recursive "${swift_sources[@]}" ;;
     comments) step "comments" bin/check-comments --doc-comments FragmentsCore/Sources/FragmentsAction ;;
     core) step "core tests" swift test --package-path FragmentsCore ;;
     renders-tests) step "renders tests" ruby_tests renders ;;
