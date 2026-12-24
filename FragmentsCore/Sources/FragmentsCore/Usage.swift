@@ -43,7 +43,8 @@ public enum Usage: Equatable, Sendable {
         let event: [String: Any] = [
             "event": name, "uuid": Usage.uuid(at: happened).uuidString.lowercased(),
             "distinct_id": launch.uuidString.lowercased(), "timestamp": Usage.timestamp(happened),
-            "options": ["process_person_profile": false], "properties": properties,
+            "options": ["process_person_profile": false, "disable_skew_correction": true],
+            "properties": properties,
         ]
         var request = URLRequest(url: Usage.endpoint)
         request.httpMethod = "POST"
