@@ -25,7 +25,7 @@ runs:
       env:
         OF: ${{ inputs.of }}
         DRAWN_FROM: ${{ hashFiles('fixtures/**', 'bin/renders') }}
-      run: echo "key=base-pictures-$ImageOS-$ImageVersion-$OF-$DRAWN_FROM" >> "$GITHUB_OUTPUT"
+      run: echo "key=base-pictures-$RUNNER_ENVIRONMENT-$ImageOS-$ImageVersion-$OF-$DRAWN_FROM" >> "$GITHUB_OUTPUT"
     - id: kept
       uses: actions/cache/restore@v4
       with:
