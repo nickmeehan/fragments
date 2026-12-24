@@ -18,7 +18,7 @@ class BinCITest < Minitest::Test
       end
       stub(checkout, "stubs/uname", "echo #{system}")
       out, status = Open3.capture2e({ "PATH" => "#{checkout}/stubs:#{ENV.fetch("PATH")}", "GITHUB_ACTIONS" => nil,
-                                      "CLAUDECODE" => agent }, "#{checkout}/bin/ci", *arguments)
+                                      "CLAUDECODE" => "1", "CLAUDE_CODE_CHILD_SESSION" => agent }, "#{checkout}/bin/ci", *arguments)
       ran = File.exist?("#{checkout}/ran") ? File.readlines("#{checkout}/ran").map { |line| line.split.first }.uniq : []
       return [status.success?, out.dup.force_encoding("UTF-8"), ran]
     end
@@ -75,15 +75,16 @@ class BinCITest < Minitest::Test
       FileUtils.mkdir_p("#{checkout}/bin")
       FileUtils.cp(File.join(ROOT, "bin/renders"), "#{checkout}/bin/")
       [[], %w[tour], %w[base main], %w[--against main]].each do |arguments|
-        out, status = Open3.capture2e({ "CLAUDECODE" => "1" }, "#{checkout}/bin/renders", *arguments)
+        out, status = Open3.capture2e({ "CLAUDE_CODE_CHILD_SESSION" => "1" }, "#{checkout}/bin/renders", *arguments)
         refute status.success?
         assert_includes out, "CI draws them"
       end
       { "build" => "bin/setup", "report" => "report.rb" }.each do |part_that_opens_nothing, runs|
-        out, = Open3.capture2e({ "CLAUDECODE" => "1" }, "#{checkout}/bin/renders", part_that_opens_nothing)
+        out, = Open3.capture2e({ "CLAUDE_CODE_CHILD_SESSION" => "1" }, "#{checkout}/bin/renders",
+                               part_that_opens_nothing)
         assert_includes out, runs
       end
-      out, = Open3.capture2e({ "CLAUDECODE" => nil }, "#{checkout}/bin/renders", "base")
+      out, = Open3.capture2e({ "CLAUDECODE" => "1", "CLAUDE_CODE_CHILD_SESSION" => nil }, "#{checkout}/bin/renders", "base")
       assert_includes out, "usage: bin/renders"
     end
   end

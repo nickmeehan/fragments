@@ -1,12 +1,13 @@
 #!/usr/bin/env ruby
 `git rev-parse --local-env-vars`.split.each { |name| ENV.delete(name) }
-pushes = $stdin.readlines.map { |line| line.split.last(3) }
+pushes = $stdin.binmode.readlines.map { |line| line.split.last(3) }
 to_main = pushes.any? { |_, branch, _| branch == "refs/heads/main" }
-commits = pushes.map { |object, _, _| `git rev-parse --quiet --verify "#{object}^{commit}"`.strip } - [""]
+commits = pushes.map { |object, _, _| `git rev-parse --quiet --verify "#{object}^{commit}"`.strip }.uniq - [""]
+checked_out = -> { commits == [`git rev-parse HEAD`.strip] }
 nothing_uncommitted = -> { `git status --porcelain`.empty? }
 abort "Not pushed: main only takes pull requests. Push a branch and open one." if to_main
 exit if commits.empty?
-abort "Not pushed: check out what you push. bin/ci checks the files here." if commits.uniq != [`git rev-parse HEAD`.strip]
+abort "Not pushed: check out what you push. bin/ci checks the files here." unless checked_out.call
 abort "Not pushed: commit or stash (git stash -u) what's here first." unless nothing_uncommitted.call
 abort "Not pushed: bin/ci is red. Fix it, commit, and push again." unless system("bin/ci", out: :err)
-abort "Not pushed: bin/ci changed files. Commit them, and push again." unless nothing_uncommitted.call
+abort "Not pushed: files changed while bin/ci ran. Commit them, and push again." unless nothing_uncommitted.call && checked_out.call
