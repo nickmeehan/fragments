@@ -6,6 +6,7 @@ extension Usage {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = true
+        configuration.httpCookieStorage = nil
         return URLSession(configuration: configuration)
     }()
 
@@ -25,6 +26,13 @@ extension Usage {
             key: key, launch: Usage.launch, version: version,
             system: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)")
         Task { _ = try? await Usage.session.data(for: capture) }
+    }
+
+    @MainActor static func dropWaitingIfSharingOff() {
+        guard !UserDefaults.standard.bool(forKey: Prefs.shareUsage) else { return }
+        Usage.session.getAllTasks { tasks in
+            for task in tasks { task.cancel() }
+        }
     }
 
     @MainActor static func sendCrashes() {
