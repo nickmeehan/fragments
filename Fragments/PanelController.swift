@@ -142,12 +142,13 @@ final class PanelController {
     private func handle(_ event: NSEvent) -> KeyRouting {
         guard event.window === panel else { return .passOn }
         let command = Key(event).map { model.handle($0) } ?? .ignored
+        command.usage?.send()
         switch command {
         case .ignored:
             return aPassedOnKeyWouldBeep ? .swallow : .passOn
         case .handled:
             break
-        case .close:
+        case .close, .keep:
             hide()
         case .startDictation:
             startDictationSoon()

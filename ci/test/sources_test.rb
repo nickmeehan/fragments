@@ -60,7 +60,7 @@ class SourcesTest < Minitest::Test
   def test_core_decides_and_imports_nothing_that_draws_or_presses_keys
     sources = swift_in("FragmentsCore/Sources/FragmentsCore", "FragmentsCore/Actions", "FragmentsCore/Dictation")
     imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
-    assert_empty imports.flatten.uniq - %w[Foundation Observation FragmentsAction],
+    assert_empty imports.flatten.uniq - %w[Foundation FoundationNetworking Observation FragmentsAction],
                  "Core runs under swift test without a window: return an AppModel.Command and let the app perform it"
   end
 
@@ -94,6 +94,16 @@ class SourcesTest < Minitest::Test
       assert_includes setup, "launchEnvironment[\"#{variable}\"]",
                       "without #{variable} a UI test reaches the user's fragments, preferences, dictation, Rex or apps"
     end
+  end
+
+  def test_the_privacy_policy_lists_every_event_and_kind_the_app_sends
+    usage = read("FragmentsCore/Sources/FragmentsCore/Usage.swift")
+    events = usage[/var name: String \{(.*?)\n    \}/m, 1].scan(/"([^"]+)"/).flatten
+    kinds = usage[/enum Kind: String, Sendable \{\s*case ([^\n]+)/, 1].split(/,\s*/)
+    listed = read("site/privacy/index.html")[%r{<h3>App usage</h3>.*?<ul>(.*?)</ul>}m, 1].scan(%r{<li>.*?</li>}m)
+    named = listed.to_h { |item| [item[%r{\A<li><code>([^<]+)</code>}, 1], item.scan(%r{<code>([^<]+)</code>}).flatten.drop(1)] }
+    assert_equal events.sort, named.keys.sort, "site/privacy/ lists by name every event Usage sends"
+    assert_equal kinds.sort, named.fetch("fragment_create").sort, "site/privacy/ names every kind fragment_create says"
   end
 
   def test_nothing_reads_keys_in_a_way_that_needs_a_privacy_grant

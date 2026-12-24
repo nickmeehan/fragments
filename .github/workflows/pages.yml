@@ -18,6 +18,10 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Put the PostHog key in the site's analytics
+        env:
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_API_KEY }}
+        run: sed -i "s/__POSTHOG_API_KEY__/$POSTHOG_API_KEY/" site/analytics.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
