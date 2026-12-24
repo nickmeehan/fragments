@@ -166,6 +166,10 @@ import Testing
             "Other-2026-12-20-101531.ips", Fixture.trap.replacingOccurrences(of: bundleID, with: "com.example.other"),
             at: looked.addingTimeInterval(3600))
         try write("Fragments-2026-12-20-101531.txt", Fixture.trap, at: looked.addingTimeInterval(3600))
+        try write(
+            "Fragments-2026-12-20-111531.ips",
+            Fixture.trap.replacingOccurrences(of: "0.14.0", with: Crash.unreleasedVersion),
+            at: looked.addingTimeInterval(3600))
 
         let crashes = Crash.reported(in: folder, since: looked, sharing: true, bundleID: bundleID)
         #expect(crashes.map(\.type) == ["EXC_BREAKPOINT", "NSInvalidArgumentException"])
