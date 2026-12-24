@@ -3,7 +3,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 
 SLASHES = %w[*.swift *.js *.mjs *.ts *.css *.html].freeze
 OTHERS = [*SLASHES, "*.svg", "*.md", "*.json", "LICENSE"].map { |glob| ":!#{glob}" }.freeze
-DIRECTIVE = /# (frozen_string_literal: true|shellcheck( [a-z-]+=\S+)+|rubocop:\w+ [\w\/, ]+)$|:1:\/\/ swift-tools-version:/
+DIRECTIVE = /# (frozen_string_literal: true|shellcheck( [a-z-]+=\S+)+|rubocop:\w+ [\w\/]+(, ?[\w\/]+)*)$|:1:\/\/ swift-tools-version:/
 PUBLIC_API = %r{/FragmentsAction/[^:]*:\d+:\s*///}
 
 def grep(pattern, paths)
@@ -11,7 +11,7 @@ def grep(pattern, paths)
   $?.exitstatus > 1 ? abort("bin/check-comments: git grep failed.") : lines.map(&:scrub)
 end
 
-found = grep('(^|[[:space:]])#([[:space:]]|$)', OTHERS) + grep('(^|[[:space:]])//|/\*', SLASHES) +
-        grep("<!--", %w[*.html *.svg])
+found = grep('^[[:space:]]*#([^!{]|$)|[[:space:]]#+([[:space:]]|$)', OTHERS) +
+        grep('(^|[[:space:]])/[/*]', SLASHES) + grep("<!--", %w[*.html *.svg])
 found.reject! { |line| line.match?(DIRECTIVE) || line.match?(PUBLIC_API) }
 abort "#{found.join}No code comments: say it in a name, a smaller function or a check." unless found.empty?
