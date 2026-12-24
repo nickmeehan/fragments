@@ -3,7 +3,11 @@ import Foundation
 public struct FragmentStore: Sendable {
     public let directory: URL
     public var trashItem: @Sendable (URL) throws -> Void = {
-        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        #if canImport(Darwin)
+            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        #else
+            throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: $0])
+        #endif
     }
 
     public init(directory: URL) {

@@ -16,6 +16,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: bin/ci format lint comments renders-tests ci-tests
 
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: bin/ci
+
   core:
     runs-on: macos-26-intel
     timeout-minutes: 15
