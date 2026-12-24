@@ -6,6 +6,7 @@ import UserNotifications
 @MainActor @Observable
 final class Updater {
     static let shared = Updater()
+    static let relaunchedByAnUpdate = "--updated"
 
     private(set) var available: Update?
 
@@ -77,7 +78,7 @@ final class Updater {
                 _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.createsNewApplicationInstance = true
-                configuration.arguments = ["--list"]
+                configuration.arguments = ["--list", Updater.relaunchedByAnUpdate]
                 _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
                 NSApp.terminate(nil)
             } catch {
