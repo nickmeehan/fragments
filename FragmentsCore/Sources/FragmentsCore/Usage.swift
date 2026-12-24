@@ -24,6 +24,11 @@ public enum Usage: Equatable, Sendable {
         }
     }
 
+    public static func onLaunch(lastLaunched: Date?, openedByAnUpdater: Bool, updated: Bool) -> [Usage] {
+        let isNew = lastLaunched == nil && !openedByAnUpdater
+        return (isNew ? [.appInstall] : []) + [.appStart] + (updated ? [.appUpdate] : [])
+    }
+
     static let endpoint = URL(string: "https://us.i.posthog.com/i/v1/analytics/events")!
 
     public func request(key: String, launch: UUID, version: String, system: String, at date: Date = .now)

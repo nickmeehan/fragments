@@ -17,7 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         Updater.shared.start()
         let arguments = CommandLine.arguments
-        Usage.sendLaunch(updated: arguments.contains(Updater.relaunchedByAnUpdate))
+        Usage.sendLaunch(
+            openedByAnUpdater: arguments.contains("--list"), updated: arguments.contains(Updater.relaunchedByAnUpdate))
         NotificationCenter.default.addObserver(
             self, selector: #selector(prefsChanged), name: UserDefaults.didChangeNotification, object: nil)
         if arguments.contains("--capture") { panel.showCapture() }
