@@ -1,0 +1,39 @@
+import Foundation
+import FragmentsCore
+
+extension Usage {
+    private static let launch = UUID()
+
+    #if DEBUG
+        private static let isRelease = false
+    #else
+        private static let isRelease = true
+    #endif
+
+    @MainActor func send() {
+        guard Usage.isRelease, UserDefaults.standard.bool(forKey: Prefs.shareUsage),
+            let key = Bundle.main.object(forInfoDictionaryKey: "PostHogProjectKey") as? String, !key.isEmpty
+        else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        let capture = request(
+            key: key, launch: Usage.launch, version: version,
+            system: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)")
+        Task { _ = try? await URLSession.shared.data(for: capture) }
+    }
+
+    @MainActor static func sendCrashes() {
+        guard Usage.isRelease, let bundleID = Bundle.main.bundleIdentifier else { return }
+        let defaults = UserDefaults.standard
+        let since = defaults.object(forKey: Prefs.crashesSince) as? Date
+        let sharing = defaults.bool(forKey: Prefs.shareUsage)
+        defaults.set(Date.now, forKey: Prefs.crashesSince)
+        let folder = URL.homeDirectory.appending(path: "Library/Logs/DiagnosticReports")
+        Task {
+            let crashes = await Task.detached(priority: .utility) {
+                Crash.reported(in: folder, since: since, sharing: sharing, bundleID: bundleID)
+            }.value
+            for crash in crashes { Usage.crash(crash).send() }
+        }
+    }
+}

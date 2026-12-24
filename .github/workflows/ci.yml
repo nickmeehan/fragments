@@ -44,8 +44,7 @@ jobs:
 
   build:
     runs-on: &mac >-
-      ${{ !github.event.pull_request.head.repo.fork
-      && fromJSON('{"1":"macos-latest","2":"avrea-macos-26-8-vcpu","3":"macos-latest","4":"macos-latest"}')[github.run_attempt]
+      ${{ github.run_attempt > 2 && !github.event.pull_request.head.repo.fork && 'avrea-macos-26-8-vcpu'
       || 'macos-latest' }}
     timeout-minutes: 20
     outputs:
@@ -371,3 +370,19 @@ jobs:
           PICTURED_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$PICTURED_COMMIT"
+
+  again:
+    needs: [lint, linux, core, build, ui-tests, renders]
+    if: >-
+      ${{ !cancelled() && github.run_attempt < 3 && !github.event.pull_request.head.repo.fork
+      && contains(needs.*.result, 'abandoned') && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask again for the jobs that got no Mac
+        run: gh workflow run again.yml -f run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

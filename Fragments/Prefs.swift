@@ -9,6 +9,9 @@ enum Prefs {
     static let actions = "actions"
     static let dictation = "dictation"
     static let announcedUpdate = "announcedUpdate"
+    static let shareUsage = "shareUsage"
+    static let crashesSince = "crashesSince"
+    static let crashOnUncaughtExceptions = "NSApplicationCrashOnExceptions"
 
     enum Default {
         static let fragmentsDir = "~/.fragments"
@@ -21,6 +24,8 @@ enum Prefs {
         UserDefaults.standard.register(defaults: [
             fragmentsDir: Default.fragmentsDir, dictateStartHotKey: Default.dictateStartHotKey,
             quietStartHotKey: Default.quietStartHotKey, listHotKey: Default.listHotKey, actions: "{}", dictation: "{}",
+            shareUsage: true,
+            crashOnUncaughtExceptions: true,
         ])
     }
 

@@ -50,4 +50,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build the app, tag it and publish it
+        env:
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_API_KEY }}
         run: pnpm exec semantic-release

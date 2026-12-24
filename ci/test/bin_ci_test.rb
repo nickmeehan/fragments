@@ -12,7 +12,7 @@ class BinCITest < Minitest::Test
     Dir.mktmpdir do |checkout|
       FileUtils.mkdir_p(["#{checkout}/bin", "#{checkout}/stubs"])
       FileUtils.cp(File.join(ROOT, "bin/ci"), "#{checkout}/bin/ci")
-      %w[bin/setup bin/check-comments stubs/xcrun stubs/xcodebuild stubs/swift stubs/swift-format stubs/ruby].each do |tool|
+      %w[bin/setup bin/check-comments stubs/xcodebuild stubs/swift stubs/ruby].each do |tool|
         name = File.basename(tool)
         stub(checkout, tool, "echo #{name} \"$@\" >> \"#{checkout}/ran\"\n#{"exit 1" if name == red}")
       end
@@ -32,7 +32,7 @@ class BinCITest < Minitest::Test
   def test_on_linux_it_runs_what_linux_can_and_names_what_is_left_to_ci
     green, out, ran = run_on("Linux")
     assert green, out
-    assert_equal %w[check-comments ruby swift swift-format], ran.sort
+    assert_equal %w[check-comments ruby swift], ran.sort
     assert_match(/not checked here.*xcodegen build, the UI tests and the renders/, out)
     refute_match(/✅ (xcodegen|app build)/, out)
   end
@@ -55,7 +55,7 @@ class BinCITest < Minitest::Test
   def test_on_a_mac_it_runs_everything
     green, out, ran = run_on("Darwin")
     assert green, out
-    assert_equal %w[check-comments ruby setup swift xcodebuild xcrun], ran.sort
+    assert_equal %w[check-comments ruby setup swift xcodebuild], ran.sort
     refute_includes out, "not checked here"
   end
 end

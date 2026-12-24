@@ -15,10 +15,10 @@ holds only what a machine can't check.
 Check each layer your change can break, cheapest first, and say in the PR what you ran and saw.
 
 - `bin/ci`, locally, for every change. On Linux it checks what needs no Mac and names what it left to CI.
-  `git push` runs it too, on the commit itself, and refuses a red one. The first push builds from nothing: give it time.
+  `git push` runs it too and refuses a red one: push one branch at a time, checked out, with everything committed.
 - The UI tests and the renders run in CI on every PR, never locally: on a Mac they take over its keyboard and screen.
   Push, open the PR, then `gh pr checks --watch -i 2`. A failed job: `gh run view <run id> --log-failed`. A cancelled
-  one got no Mac: `macs` asks again, here or elsewhere, so nothing is settled until `macs` ends.
+  one got no Mac, and `again` asks GitHub once more, then Avrea.
 - A change someone can see goes in front of Nick as the PR's renders, never as a mock-up: run
   `gh run download <run id> -n renders -D tmp/renders` and open every changed, new and removed PNG. A screen that
   changed and shouldn't have is a regression.
