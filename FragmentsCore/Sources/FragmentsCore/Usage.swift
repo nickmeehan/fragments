@@ -5,6 +5,7 @@ import Foundation
 #endif
 
 public enum Usage: Equatable, Sendable {
+    case appInstall
     case appStart
     case appUpdate
     case fragmentCreate(Kind)
@@ -23,6 +24,11 @@ public enum Usage: Equatable, Sendable {
         }
     }
 
+    public static func onLaunch(lastLaunched: Date?, openedByAnUpdater: Bool, updated: Bool) -> [Usage] {
+        let isNew = lastLaunched == nil && !openedByAnUpdater
+        return (isNew ? [.appInstall] : []) + [.appStart] + (updated ? [.appUpdate] : [])
+    }
+
     static let endpoint = URL(string: "https://us.i.posthog.com/i/v1/analytics/events")!
 
     public func request(key: String, launch: UUID, version: String, system: String, at date: Date = .now)
@@ -33,7 +39,7 @@ public enum Usage: Equatable, Sendable {
             "$app_version": version, "$os": "macOS", "$os_version": system, "$geoip_disable": true,
         ]
         switch self {
-        case .appStart, .appUpdate, .sessionResume: break
+        case .appInstall, .appStart, .appUpdate, .sessionResume: break
         case .fragmentCreate(let kind): properties["kind"] = kind.rawValue
         case .crash(let crash):
             properties.merge(crash.properties) { $1 }
@@ -62,6 +68,7 @@ public enum Usage: Equatable, Sendable {
 
     var name: String {
         switch self {
+        case .appInstall: "app_install"
         case .appStart: "app_start"
         case .appUpdate: "app_update"
         case .fragmentCreate: "fragment_create"

@@ -54,11 +54,23 @@ import Testing
 
     @Test func onlyAFragmentSaysAKind() throws {
         for (usage, name) in [
-            (Usage.appStart, "app_start"), (.appUpdate, "app_update"), (.sessionResume, "session_resume"),
+            (Usage.appInstall, "app_install"), (.appStart, "app_start"), (.appUpdate, "app_update"),
+            (.sessionResume, "session_resume"),
         ] {
             let event = try event(usage)
             #expect(event["event"] as? String == name)
             #expect((event["properties"] as? [String: Any])?["kind"] == nil)
+        }
+    }
+
+    @Test func onlyAMacThatNeverRanAReleaseAndWasntOpenedByAnUpdaterCountsAnInstall() {
+        for (lastLaunched, openedByAnUpdater, updated, events) in [
+            (nil, false, false, [Usage.appInstall, .appStart]), (nil, true, false, [.appStart]),
+            (date, false, false, [.appStart]), (date, true, true, [.appStart, .appUpdate]),
+        ] {
+            #expect(
+                Usage.onLaunch(lastLaunched: lastLaunched, openedByAnUpdater: openedByAnUpdater, updated: updated)
+                    == events)
         }
     }
 
