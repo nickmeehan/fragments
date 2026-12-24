@@ -43,9 +43,7 @@ jobs:
           key: ${{ steps.kept.outputs.key }}
 
   build:
-    runs-on: &mac >-
-      ${{ github.run_attempt > 2 && !github.event.pull_request.head.repo.fork && 'avrea-macos-26-8-vcpu'
-      || 'macos-latest' }}
+    runs-on: &mac ${{ github.run_attempt == 3 && 'avrea-macos-26-8-vcpu' || 'macos-latest' }}
     timeout-minutes: 20
     outputs:
       macs: ${{ steps.split.outputs.macs }}

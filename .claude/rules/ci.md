@@ -26,8 +26,8 @@ paths:
 - GitHub drops a job no Mac took in 15 minutes, and the run goes red. To the jobs that need it, its result then reads
   `abandoned`, a word GitHub's docs leave out. `again` looks for that and starts `again.yml`, which waits for the run to
   end and has GitHub run its failed jobs again. It takes two workflows as a run can't be run again before it ends.
-  The third and last try asks Avrea: GitHub lets a job wait a day for a runner that isn't its own, so nothing may come
-  after it.
+  The third and last try asks Avrea: GitHub lets a job wait a day for a runner that isn't its own, so `again` can start
+  nothing after it. A fourth, started by hand, asks GitHub again.
 - GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
   `lint` ends before `build` does and takes none. `core` can outlast a build with nothing to compile, and then one
   UI Mac starts only once `core` ends. A job that only gathers what others made (`ui`) runs on ubuntu: GitHub starts

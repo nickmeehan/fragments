@@ -19,4 +19,5 @@ jobs:
     steps:
       - name: Wait for the run to end, as only then can it be run again
         run: gh run watch "$RUN" --interval 10 > /dev/null
-      - run: gh run rerun "$RUN" --failed
+      - name: Run its failed jobs again, unless a newer push replaced it
+        run: '[ "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = cancelled ] || gh run rerun "$RUN" --failed'
