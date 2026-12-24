@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
 public enum Usage: Equatable, Sendable {
     case appStart
     case appUpdate

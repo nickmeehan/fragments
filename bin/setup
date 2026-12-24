@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ "$(uname)" = Darwin ] || exec ci/linux-swift.sh
+if [ "$(uname)" = Linux ]; then
+  command -v swift > /dev/null && exit 0
+  swift=swift-6.4.4-RELEASE
+  into=$HOME/.local/share/$swift
+  mkdir -p "$into"
+  curl -fsSL --retry 2 -o "$into.tar.gz" "https://download.swift.org/swift-6.4.4-release/ubuntu2404/$swift/$swift-ubuntu24.04.tar.gz"
+  echo "d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6  $into.tar.gz" | sha256sum -c --quiet
+  tar -xzf "$into.tar.gz" -C "$into" --strip-components=1
+  rm "$into.tar.gz"
+  ln -sf "$into/usr/bin/swift" "$into/usr/bin/swiftc" /usr/local/bin/
+  exit 0
+fi
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --use-cache --quiet
