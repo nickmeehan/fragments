@@ -2,6 +2,14 @@
   "permissions": {
     "deny": [
       "Bash(git *--no-ver*)",
+      "Bash(git -c core.hooks*)",
+      "Bash(git -* -c core.hooks*)",
+      "Bash(git config *core.hooks* /*)",
+      "Bash(git config *unset* core.hooks*)",
+      "Bash(tccutil *)",
+      "Bash(rm *~/Fragments*)",
+      "Bash(rm *HOME*/Fragments*)",
+      "Bash(rm *Users/*/Fragments)",
       "Read(/.env)",
       "Edit(/.env)",
       "Read(/.env.local)",
@@ -9,6 +17,9 @@
       "Edit(/Fragments.xcodeproj/**)"
     ],
     "ask": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
       "Edit(/bin/ci)",
       "Edit(/.github/**)",
       "Edit(/AGENTS.md)",
@@ -27,12 +38,6 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
-        "hooks": [
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-bash.sh" }
-        ]
-      },
-      {
         "matcher": "Edit|Write",
         "hooks": [
           { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-edits.sh" }
@@ -44,12 +49,6 @@
         "matcher": "Edit|Write",
         "hooks": [
           { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.sh" }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-pr-audit.sh" }
         ]
       }
     ],

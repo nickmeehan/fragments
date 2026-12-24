@@ -55,6 +55,11 @@ class PrePushTest < Minitest::Test
     assert_git("push", "remote.git", "work")
   end
 
+  def test_main_only_takes_pull_requests
+    commit("green")
+    refute_pushed("work:main", "main only takes pull requests")
+  end
+
   def test_what_is_pushed_is_what_is_checked
     commit("red")
     commit("green")

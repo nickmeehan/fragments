@@ -109,6 +109,16 @@ against() {
 }
 
 case "${1:-}" in
+  build | report) ;;
+  *)
+    if [ -n "${CLAUDECODE:-}" ]; then
+      echo "bin/renders takes over this Mac's screen. Push and open the PR: CI draws them." >&2
+      exit 1
+    fi
+    ;;
+esac
+
+case "${1:-}" in
   build) build_head ;;
   tour) tour_head ;;
   base) tour_base "${2:?$usage}" ;;

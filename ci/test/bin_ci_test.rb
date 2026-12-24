@@ -8,7 +8,7 @@ require "tmpdir"
 class BinCITest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
 
-  def run_on(system, *arguments, red: nil)
+  def run_on(system, *arguments, red: nil, agent: nil)
     Dir.mktmpdir do |checkout|
       FileUtils.mkdir_p(["#{checkout}/bin", "#{checkout}/stubs"])
       FileUtils.cp(File.join(ROOT, "bin/ci"), "#{checkout}/bin/ci")
@@ -17,8 +17,8 @@ class BinCITest < Minitest::Test
         stub(checkout, tool, "echo #{name} \"$@\" >> \"#{checkout}/ran\"\n#{"exit 1" if name == red}")
       end
       stub(checkout, "stubs/uname", "echo #{system}")
-      out, status = Open3.capture2e({ "PATH" => "#{checkout}/stubs:#{ENV.fetch("PATH")}", "GITHUB_ACTIONS" => nil },
-                                    "#{checkout}/bin/ci", *arguments)
+      out, status = Open3.capture2e({ "PATH" => "#{checkout}/stubs:#{ENV.fetch("PATH")}", "GITHUB_ACTIONS" => nil,
+                                      "CLAUDECODE" => agent }, "#{checkout}/bin/ci", *arguments)
       ran = File.exist?("#{checkout}/ran") ? File.readlines("#{checkout}/ran").map { |line| line.split.first }.uniq : []
       return [status.success?, out.dup.force_encoding("UTF-8"), ran]
     end
@@ -57,5 +57,30 @@ class BinCITest < Minitest::Test
     assert green, out
     assert_equal %w[check-comments ruby setup swift xcodebuild], ran.sort
     refute_includes out, "not checked here"
+  end
+
+  def test_an_agent_leaves_the_ui_tests_to_ci
+    [%w[--ui], %w[ui-test]].each do |arguments|
+      green, out, ran = run_on("Darwin", *arguments, agent: "1")
+      refute green, arguments.join(" ")
+      assert_includes out, "CI runs them"
+      assert_empty ran
+    end
+    green, out, = run_on("Darwin", agent: "1")
+    assert green, out
+  end
+
+  def test_an_agent_leaves_the_renders_to_ci
+    Dir.mktmpdir do |checkout|
+      FileUtils.mkdir_p("#{checkout}/bin")
+      FileUtils.cp(File.join(ROOT, "bin/renders"), "#{checkout}/bin/")
+      [[], %w[tour], %w[base main], %w[--against main]].each do |arguments|
+        out, status = Open3.capture2e({ "CLAUDECODE" => "1" }, "#{checkout}/bin/renders", *arguments)
+        refute status.success?
+        assert_includes out, "CI draws them"
+      end
+      out, = Open3.capture2e({ "CLAUDECODE" => nil }, "#{checkout}/bin/renders", "base")
+      assert_includes out, "usage: bin/renders"
+    end
   end
 end
