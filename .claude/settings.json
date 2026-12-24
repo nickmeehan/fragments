@@ -1,7 +1,7 @@
 {
   "permissions": {
     "deny": [
-      "Bash(git *--no-verify*)",
+      "Bash(git *--no-ver*)",
       "Read(/.env)",
       "Edit(/.env)",
       "Read(/.env.local)",
