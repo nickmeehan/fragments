@@ -60,7 +60,7 @@ class SourcesTest < Minitest::Test
   def test_core_decides_and_imports_nothing_that_draws_or_presses_keys
     sources = swift_in("FragmentsCore/Sources/FragmentsCore", "FragmentsCore/Actions", "FragmentsCore/Dictation")
     imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
-    assert_empty imports.flatten.uniq - %w[Foundation Observation FragmentsAction],
+    assert_empty imports.flatten.uniq - %w[Foundation FoundationNetworking Observation FragmentsAction],
                  "Core runs under swift test without a window: return an AppModel.Command and let the app perform it"
   end
 
