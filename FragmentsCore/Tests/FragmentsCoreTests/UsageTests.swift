@@ -63,6 +63,17 @@ import Testing
         }
     }
 
+    @Test func onlyAMacThatNeverRanAReleaseAndWasntOpenedByAnUpdaterCountsAnInstall() {
+        for (lastLaunched, openedByAnUpdater, updated, events) in [
+            (nil, false, false, [Usage.appInstall, .appStart]), (nil, true, false, [.appStart]),
+            (date, false, false, [.appStart]), (date, true, true, [.appStart, .appUpdate]),
+        ] {
+            #expect(
+                Usage.onLaunch(lastLaunched: lastLaunched, openedByAnUpdater: openedByAnUpdater, updated: updated)
+                    == events)
+        }
+    }
+
     @Test func eachEventHasItsOwnTimeOrderedID() throws {
         let first = try #require(try event(.appStart)["uuid"] as? String)
         let second = try #require(try event(.appStart)["uuid"] as? String)
