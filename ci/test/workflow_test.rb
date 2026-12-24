@@ -2,7 +2,6 @@
 
 require "minitest/autorun"
 require "yaml"
-require_relative "../macs"
 
 class WorkflowTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
@@ -66,9 +65,9 @@ class WorkflowTest < Minitest::Test
     assert_includes waited, 'select(.name == "renders")'
   end
 
-  def test_every_job_on_ubuntu_that_answers_for_a_mac_is_known_to_what_asks_again
-    answering = ci["jobs"].select { |_, job| job["runs-on"] == "ubuntu-latest" }.keys
-    assert_equal Macs::ANSWER_FOR_OTHER_JOBS, answering
+  def test_every_job_that_asks_for_a_mac_is_asked_for_again
+    asking = ci["jobs"].select { |_, job| job["runs-on"].include?("macos") }.keys
+    assert_empty asking - ci.dig("jobs", "again", "needs")
   end
 
   def test_the_report_waits_longer_than_renders_can_take
