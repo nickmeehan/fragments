@@ -18,10 +18,11 @@ class PrePushTest < Minitest::Test
       #!/bin/sh
       ! env | grep -q ^GIT_DIR= || exit 1
       [ ! -e formats ] || echo x >> state
+      [ ! -e commits ] || { echo green > state; git commit -qam "a fix"; }
       grep -qx green state
     SH
     File.chmod(0o755, "#{@checkout}/bin/ci")
-    File.write("#{@checkout}/.gitignore", "/formats\n/remote.git/\n/linked/\n")
+    File.write("#{@checkout}/.gitignore", "/formats\n/commits\n/remote.git/\n/linked/\n")
     assert_git("init", "-q", "--bare", "remote.git")
     assert_git("init", "-q", "-b", "work")
     assert_git("config", "core.hooksPath", ".githooks")
@@ -31,13 +32,13 @@ class PrePushTest < Minitest::Test
     FileUtils.rm_rf(@checkout)
   end
 
-  def git(*arguments)
-    out, status = Open3.capture2e(WHO, "git", *arguments, chdir: @checkout)
+  def git(*arguments, env: {})
+    out, status = Open3.capture2e(WHO.merge(env), "git", *arguments, chdir: @checkout)
     [status.success?, out]
   end
 
-  def assert_git(*arguments)
-    done, out = git(*arguments)
+  def assert_git(*arguments, env: {})
+    done, out = git(*arguments, env: env)
     assert done, out
   end
 
@@ -65,6 +66,33 @@ class PrePushTest < Minitest::Test
     refute_pushed("HEAD@{0 seconds ago}:refs/heads/spelled", "bin/ci is red")
   end
 
+  def test_a_fix_committed_while_the_checks_run_lets_nothing_red_out
+    commit("red")
+    red = `git -C "#{@checkout}" rev-parse HEAD`.strip
+    FileUtils.touch("#{@checkout}/commits")
+    refute_pushed("#{red}:refs/heads/raced", "files changed while bin/ci ran")
+  end
+
+  def test_one_commit_goes_to_two_branches_even_with_an_accent_where_no_language_is_set
+    commit("green")
+    assert_git("push", "remote.git", "HEAD:refs/heads/cafe", "HEAD:refs/heads/café", env: { "LC_ALL" => "C" })
+  end
+
+  def test_setup_turns_the_hook_on_except_in_ci
+    FileUtils.mkdir_p("#{@checkout}/stubs")
+    FileUtils.cp(File.join(ROOT, "bin/setup"), "#{@checkout}/bin/")
+    %w[swift xcodegen].each do |tool|
+      File.write("#{@checkout}/stubs/#{tool}", "#!/bin/sh\n")
+      File.chmod(0o755, "#{@checkout}/stubs/#{tool}")
+    end
+    { "true" => "", "" => ".githooks" }.each do |ci, hooks|
+      assert_git("config", "--replace-all", "core.hooksPath", "")
+      out, status = Open3.capture2e({ "CI" => ci, "PATH" => "#{@checkout}/stubs:#{ENV["PATH"]}" }, "#{@checkout}/bin/setup")
+      assert status.success?, out
+      assert_equal hooks, `git -C "#{@checkout}" config core.hooksPath`.strip, "CI=#{ci}"
+    end
+  end
+
   def test_from_a_worktree_the_checks_are_not_pointed_at_the_repo
     commit("green")
     assert_git("worktree", "add", "-q", "linked", "-b", "linked")
@@ -76,7 +104,7 @@ class PrePushTest < Minitest::Test
     commit("green")
     refute_pushed("HEAD~1:refs/heads/older", "check out what you push")
     File.write("#{@checkout}/formats", "")
-    refute_pushed("work", "bin/ci changed files")
+    refute_pushed("work", "files changed while bin/ci ran")
     refute_pushed("work", "commit or stash")
   end
 
