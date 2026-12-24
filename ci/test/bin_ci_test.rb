@@ -79,6 +79,10 @@ class BinCITest < Minitest::Test
         refute status.success?
         assert_includes out, "CI draws them"
       end
+      { "build" => "bin/setup", "report" => "report.rb" }.each do |part_that_opens_nothing, runs|
+        out, = Open3.capture2e({ "CLAUDECODE" => "1" }, "#{checkout}/bin/renders", part_that_opens_nothing)
+        assert_includes out, runs
+      end
       out, = Open3.capture2e({ "CLAUDECODE" => nil }, "#{checkout}/bin/renders", "base")
       assert_includes out, "usage: bin/renders"
     end
