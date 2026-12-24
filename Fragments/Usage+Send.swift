@@ -35,12 +35,15 @@ extension Usage {
         }
     }
 
-    @MainActor static func sendCrashes() {
+    @MainActor static func sendLaunch(updated: Bool) {
         guard Usage.isRelease, let bundleID = Bundle.main.bundleIdentifier else { return }
         let defaults = UserDefaults.standard
         let since = defaults.object(forKey: Prefs.crashesSince) as? Date
         let sharing = defaults.bool(forKey: Prefs.shareUsage)
         defaults.set(Date.now, forKey: Prefs.crashesSince)
+        if since == nil { Usage.appInstall.send() }
+        Usage.appStart.send()
+        if updated { Usage.appUpdate.send() }
         let folder = URL.homeDirectory.appending(path: "Library/Logs/DiagnosticReports")
         Task {
             let crashes = await Task.detached(priority: .utility) {

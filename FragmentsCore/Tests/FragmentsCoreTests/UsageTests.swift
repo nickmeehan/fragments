@@ -54,7 +54,8 @@ import Testing
 
     @Test func onlyAFragmentSaysAKind() throws {
         for (usage, name) in [
-            (Usage.appStart, "app_start"), (.appUpdate, "app_update"), (.sessionResume, "session_resume"),
+            (Usage.appInstall, "app_install"), (.appStart, "app_start"), (.appUpdate, "app_update"),
+            (.sessionResume, "session_resume"),
         ] {
             let event = try event(usage)
             #expect(event["event"] as? String == name)
