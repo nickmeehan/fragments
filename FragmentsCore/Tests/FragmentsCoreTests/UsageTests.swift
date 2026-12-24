@@ -41,7 +41,8 @@ import Testing
         #expect(event["event"] as? String == "fragment_create")
         #expect(event["distinct_id"] as? String == "6f9619ff-8b86-d011-b42d-00c04fc964ff")
         #expect(event["timestamp"] as? String == "2026-12-11T14:40:00.125Z")
-        #expect(event["options"] as? [String: Bool] == ["process_person_profile": false])
+        #expect(
+            event["options"] as? [String: Bool] == ["process_person_profile": false, "disable_skew_correction": true])
         let properties = try #require(event["properties"] as? [String: Any])
         #expect(Set(properties.keys) == ["kind", "$app_version", "$os", "$os_version", "$geoip_disable"])
         #expect(properties["kind"] as? String == "launch")
