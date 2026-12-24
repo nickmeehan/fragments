@@ -14,9 +14,14 @@ class PrePushTest < Minitest::Test
     @checkout = Dir.mktmpdir
     FileUtils.mkdir_p(["#{@checkout}/bin", "#{@checkout}/.githooks"])
     FileUtils.cp(File.join(ROOT, ".githooks/pre-push"), "#{@checkout}/.githooks/")
-    File.write("#{@checkout}/bin/ci", "#!/bin/sh\n[ ! -e formats ] || echo x >> state\ngrep -qx green state\n")
+    File.write("#{@checkout}/bin/ci", <<~SH)
+      #!/bin/sh
+      ! env | grep -q ^GIT_DIR= || exit 1
+      [ ! -e formats ] || echo x >> state
+      grep -qx green state
+    SH
     File.chmod(0o755, "#{@checkout}/bin/ci")
-    File.write("#{@checkout}/.gitignore", "/formats\n/remote.git/\n")
+    File.write("#{@checkout}/.gitignore", "/formats\n/remote.git/\n/linked/\n")
     assert_git("init", "-q", "--bare", "remote.git")
     assert_git("init", "-q", "-b", "work")
     assert_git("config", "core.hooksPath", ".githooks")
@@ -53,6 +58,17 @@ class PrePushTest < Minitest::Test
     refute_pushed("work", "bin/ci is red")
     commit("green")
     assert_git("push", "remote.git", "work")
+  end
+
+  def test_a_commit_is_checked_however_its_name_is_spelled
+    commit("red")
+    refute_pushed("HEAD@{0 seconds ago}:refs/heads/spelled", "bin/ci is red")
+  end
+
+  def test_from_a_worktree_the_checks_are_not_pointed_at_the_repo
+    commit("green")
+    assert_git("worktree", "add", "-q", "linked", "-b", "linked")
+    assert_git("-C", "linked", "push", "#{@checkout}/remote.git", "linked")
   end
 
   def test_what_is_pushed_is_what_is_checked
