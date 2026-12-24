@@ -28,6 +28,7 @@ public struct Crash: Equatable, Sendable {
     var images: [Image]
 
     static let frameLimit = 100
+    static let unreleasedVersion = "0.1.0"
 
     init?(report: String, bundleID: String) {
         let lines = report.split(separator: "\n", maxSplits: 1)
@@ -85,7 +86,7 @@ public struct Crash: Equatable, Sendable {
                         .contentModificationDate,
                     written > since,
                     let report = try? String(contentsOf: file, encoding: .utf8),
-                    let crash = Crash(report: report, bundleID: bundleID)
+                    let crash = Crash(report: report, bundleID: bundleID), crash.version != unreleasedVersion
                 else { return nil }
                 return (written, crash)
             }
