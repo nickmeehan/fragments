@@ -106,6 +106,13 @@ class SourcesTest < Minitest::Test
     assert_equal kinds.sort, named.fetch("fragment_create").sort, "site/privacy/ names every kind fragment_create says"
   end
 
+  def test_no_network_session_keeps_a_cookie_a_server_could_tell_one_mac_by
+    assert_empty app_sources_matching(/\bURLSession\.shared\b/), "the shared session saves cookies to disk"
+    assert_equal app_sources_matching(/\bURLSessionConfiguration\.\w+/).size,
+                 app_sources_matching(/\.httpCookieStorage = nil\b/).size,
+                 "a session of the app's own sets httpCookieStorage = nil, or it keeps cookies until the app quits"
+  end
+
   def test_crash_reports_skip_the_version_a_build_has_until_a_release_sets_one
     unreleased = read("FragmentsCore/Sources/FragmentsCore/Crash.swift")[/unreleasedVersion = "([^"]+)"/, 1]
     assert_equal [unreleased], read("project.yml").scan(/MARKETING_VERSION: "([^"]+)"/).flatten.uniq,

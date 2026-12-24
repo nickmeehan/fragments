@@ -8,6 +8,12 @@ final class Updater {
     static let shared = Updater()
     static let relaunchedByAnUpdate = "--updated"
 
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        return URLSession(configuration: configuration)
+    }()
+
     private(set) var available: Update?
 
     var releases = ProcessInfo.processInfo.environment["FRAGMENTS_RELEASES"]
@@ -33,7 +39,7 @@ final class Updater {
             #if !DEBUG
                 var request = URLRequest(url: Update.releasesAPI)
                 request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                if let answered = try? await URLSession.shared.data(for: request),
+                if let answered = try? await Updater.session.data(for: request),
                     (answered.1 as? HTTPURLResponse)?.statusCode == 200
                 {
                     answer = answered.0
@@ -90,7 +96,7 @@ final class Updater {
     private func download(_ update: Update, beside app: URL) async throws -> URL {
         let folderOnTheAppsVolumeSoTheSwapIsARename = try FileManager.default.url(
             for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
-        let (zip, response) = try await URLSession.shared.download(from: update.zip)
+        let (zip, response) = try await Updater.session.download(from: update.zip)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw Problem("GitHub answered \(status).") }
         let unzipped = await Task.detached {
