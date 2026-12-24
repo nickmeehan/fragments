@@ -108,7 +108,7 @@ class SourcesTest < Minitest::Test
 
   def test_crash_reports_skip_the_version_a_build_has_until_a_release_sets_one
     unreleased = read("FragmentsCore/Sources/FragmentsCore/Crash.swift")[/unreleasedVersion = "([^"]+)"/, 1]
-    assert_equal YAML.safe_load(read("project.yml")).dig("settings", "base", "MARKETING_VERSION"), unreleased,
+    assert_equal [unreleased], read("project.yml").scan(/MARKETING_VERSION: "([^"]+)"/).flatten.uniq,
                  "a Debug build crashes as project.yml's version, and the release app must not send it"
     assert_match(/MARKETING_VERSION="\$version"/, read("bin/build-release"), "a release sets its own version")
   end
