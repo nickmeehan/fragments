@@ -5,5 +5,5 @@ version=${1:?"usage: bin/build-release <version>, which leaves Fragments.zip"}
 bin/setup
 xcodebuild -project Fragments.xcodeproj -scheme Fragments -configuration Release \
   -derivedDataPath build/DerivedData -destination 'generic/platform=macOS' -quiet \
-  MARKETING_VERSION="$version" build
+  MARKETING_VERSION="$version" POSTHOG_API_KEY="${POSTHOG_API_KEY:-}" build
 ditto -c -k --keepParent build/DerivedData/Build/Products/Release/Fragments.app Fragments.zip

@@ -96,6 +96,16 @@ class SourcesTest < Minitest::Test
     end
   end
 
+  def test_the_privacy_policy_lists_every_event_and_kind_the_app_sends
+    usage = read("FragmentsCore/Sources/FragmentsCore/Usage.swift")
+    events = usage[/var name: String \{(.*?)\n    \}/m, 1].scan(/"([^"]+)"/).flatten
+    kinds = usage[/enum Kind: String, Sendable \{\s*case ([^\n]+)/, 1].split(/,\s*/)
+    listed = read("site/privacy/index.html")[%r{<h3>App usage</h3>.*?<ul>(.*?)</ul>}m, 1].scan(%r{<li>.*?</li>}m)
+    named = listed.to_h { |item| [item[%r{\A<li><code>([^<]+)</code>}, 1], item.scan(%r{<code>([^<]+)</code>}).flatten.drop(1)] }
+    assert_equal events.sort, named.keys.sort, "site/privacy/ lists by name every event Usage sends"
+    assert_equal kinds.sort, named.fetch("fragment_create").sort, "site/privacy/ names every kind fragment_create says"
+  end
+
   def test_nothing_reads_keys_in_a_way_that_needs_a_privacy_grant
     assert_empty app_sources_matching(/\baddGlobalMonitorForEvents\b|\bCGEventTapCreate\w*|\bIOHIDManager\w*/),
                  "hotkeys are Carbon's RegisterEventHotKey, which needs no Accessibility or Input Monitoring grant"

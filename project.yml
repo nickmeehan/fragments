@@ -40,6 +40,7 @@ targets:
         NSHumanReadableCopyright: "Copyright © 2026 Meehan Technologies LLC. MIT License."
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PostHogProjectKey: $(POSTHOG_API_KEY)
         CFBundleURLTypes:
           - CFBundleURLName: tech.meehan.fragments
             CFBundleURLSchemes: [fragments]

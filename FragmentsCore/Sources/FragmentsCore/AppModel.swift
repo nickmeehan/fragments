@@ -18,6 +18,7 @@ public final class AppModel {
         case ignored
         case handled
         case close
+        case keep
         case startDictation
         case start(ActionRun)
         case retitle(ActionRun)
@@ -27,6 +28,14 @@ public final class AppModel {
         case revealActions
         case revealDictation
         case install(Update)
+
+        public var usage: Usage? {
+            switch self {
+            case .keep: .fragmentCreate(.note)
+            case .start(let run): run.usage
+            default: nil
+            }
+        }
     }
 
     public struct Kickoff: Equatable, Sendable {
@@ -240,8 +249,7 @@ public final class AppModel {
         case .escape:
             return .close
         case .enter(.command):
-            commit(action: AppModel.keep)
-            return .close
+            return commit(action: AppModel.keep) == nil ? .close : .keep
         case .enter(let modifiers) where modifiers.contains(.command):
             return start(KeyCombo(modifiers: modifiers, key: "return")) ?? .handled
         case .command(AppModel.kickoffsChord):
@@ -287,7 +295,8 @@ public final class AppModel {
         return .start(
             ActionRun(
                 name: action.name, program: action.program, input: input, returnsSession: action.kind == .launch,
-                appToBringForward: action.appToBringForward(after: .start)))
+                appToBringForward: action.appToBringForward(after: .start),
+                usage: .fragmentCreate(Usage.Kind(action))))
     }
 
     private func handleList(_ key: Key) -> Command {
@@ -388,7 +397,8 @@ public final class AppModel {
         let input = ActionInput(fragment: fragment, settings: action.settings)
         return ActionRun(
             name: action.name, program: action.program, verb: verb, input: input, returnsSession: verb == .attach,
-            appToBringForward: action.appToBringForward(after: verb))
+            appToBringForward: action.appToBringForward(after: verb),
+            usage: verb == .attach ? .sessionResume : nil)
     }
 
     private func trashSelected() -> Command {
