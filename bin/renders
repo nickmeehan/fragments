@@ -108,15 +108,10 @@ against() {
   esac
 }
 
-case "${1:-}" in
-  build | report) ;;
-  *)
-    if [ -n "${CLAUDECODE:-}" ]; then
-      echo "bin/renders takes over this Mac's screen. Push and open the PR: CI draws them." >&2
-      exit 1
-    fi
-    ;;
-esac
+if [ -n "${CLAUDECODE:-}" ] && [[ "${1:-}" != build && "${1:-}" != report ]]; then
+  echo "bin/renders takes over this Mac's screen. Push and open the PR: CI draws them." >&2
+  exit 1
+fi
 
 case "${1:-}" in
   build) build_head ;;

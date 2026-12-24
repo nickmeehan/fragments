@@ -1,15 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Bash(git *--no-ver*)",
-      "Bash(git -c core.hooks*)",
-      "Bash(git -* -c core.hooks*)",
-      "Bash(git config *core.hooks* /*)",
-      "Bash(git config *unset* core.hooks*)",
-      "Bash(tccutil *)",
-      "Bash(rm *~/Fragments*)",
-      "Bash(rm *HOME*/Fragments*)",
-      "Bash(rm *Users/*/Fragments)",
       "Read(/.env)",
       "Edit(/.env)",
       "Read(/.env.local)",
@@ -17,9 +8,6 @@
       "Edit(/Fragments.xcodeproj/**)"
     ],
     "ask": [
-      "Bash(git push *--force*)",
-      "Bash(git push -f*)",
-      "Bash(git push * -f*)",
       "Edit(/bin/ci)",
       "Edit(/.github/**)",
       "Edit(/AGENTS.md)",
