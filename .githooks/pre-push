@@ -1,9 +1,11 @@
 #!/usr/bin/env ruby
 `git rev-parse --local-env-vars`.split.each { |name| ENV.delete(name) }
-commits = $stdin.readlines.map { |line| `git rev-parse --quiet --verify "#{line.split[1]}^{commit}"`.strip } - [""]
+lines = $stdin.binmode.readlines
+commits = lines.map { |line| `git rev-parse --quiet --verify "#{line.split[-3]}^{commit}"`.strip }.uniq - [""]
 exit if commits.empty?
+checked_out = -> { commits == [`git rev-parse HEAD`.strip] }
 nothing_uncommitted = -> { `git status --porcelain`.empty? }
-abort "Not pushed: check out what you push. bin/ci checks the files here." if commits.uniq != [`git rev-parse HEAD`.strip]
-abort "Not pushed: commit or stash what's here first." unless nothing_uncommitted.call
+abort "Not pushed: check out what you push. bin/ci checks the files here." unless checked_out.call
+abort "Not pushed: commit or stash (git stash -u) what's here first." unless nothing_uncommitted.call
 abort "Not pushed: bin/ci is red. Fix it, commit, and push again." unless system("bin/ci", out: :err)
-abort "Not pushed: bin/ci changed files. Commit them, and push again." unless nothing_uncommitted.call
+abort "Not pushed: files changed while bin/ci ran. Commit them, and push again." unless nothing_uncommitted.call && checked_out.call
