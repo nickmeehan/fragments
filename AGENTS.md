@@ -15,6 +15,7 @@ holds only what a machine can't check.
 Check each layer your change can break, cheapest first, and say in the PR what you ran and saw.
 
 - `bin/ci`, locally, for every change. On Linux it checks what needs no Mac and names what it left to CI.
+  `git push` runs it too and refuses a red one: push one branch at a time, checked out, with everything committed.
 - The UI tests and the renders run in CI on every PR, never locally: on a Mac they take over its keyboard and screen.
   Push, open the PR, then `gh pr checks --watch --fail-fast -i 2`. A failed job: `gh run view <run id> --log-failed`.
 - A change someone can see goes in front of Nick as the PR's renders, never as a mock-up: run

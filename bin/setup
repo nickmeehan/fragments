@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -n "${CI:-}" ] || git config core.hooksPath .githooks || true
 if [ "$(uname)" = Linux ]; then
   command -v swift > /dev/null && exit 0
   swift=swift-6.4.4-RELEASE
