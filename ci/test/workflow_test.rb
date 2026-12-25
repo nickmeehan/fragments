@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "open3"
+require "tmpdir"
 require "yaml"
 
 class WorkflowTest < Minitest::Test
@@ -63,6 +65,32 @@ class WorkflowTest < Minitest::Test
     assert_includes kept, "renders"
     assert_includes waited, "artifacts?name=renders"
     assert_includes waited, 'select(.name == "renders")'
+  end
+
+  def test_every_job_that_asks_for_a_mac_is_asked_for_again
+    %w[ci.yml release.yml].each do |name|
+      jobs = workflow(name)["jobs"]
+      asking = jobs.select { |_, job| job["runs-on"].include?("macos") }.keys
+      refute_empty asking, name
+      assert_empty asking - Array(jobs.dig("again", "needs")), name
+      assert_includes jobs.dig("again", "if"), "abandoned", name
+    end
+  end
+
+  def test_a_run_a_newer_push_replaced_is_left_alone
+    assert_equal ["run rerun 7 --failed"], reruns_after("failure")
+    assert_empty reruns_after("cancelled")
+  end
+
+  def reruns_after(conclusion)
+    script = workflow("again.yml").dig("jobs", "again", "steps").last["run"]
+    Dir.mktmpdir do |stubs|
+      File.write("#{stubs}/gh", "#!/bin/sh\n[ \"$2\" = view ] && echo #{conclusion} || echo \"$@\" >> #{stubs}/asked\n")
+      File.chmod(0o755, "#{stubs}/gh")
+      out, status = Open3.capture2e({ "PATH" => "#{stubs}:#{ENV["PATH"]}", "RUN" => "7" }, "bash", "-e", "-c", script)
+      assert status.success?, out
+      File.exist?("#{stubs}/asked") ? File.readlines("#{stubs}/asked", chomp: true) : []
+    end
   end
 
   def test_the_report_waits_longer_than_renders_can_take
