@@ -53,3 +53,15 @@ jobs:
         env:
           POSTHOG_API_KEY: ${{ vars.POSTHOG_API_KEY }}
         run: pnpm exec semantic-release
+  again:
+    needs: release
+    if: ${{ !cancelled() && github.run_attempt < 4 && needs.release.result == 'abandoned' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask again for the Mac the release didn't get
+        run: gh workflow run again.yml -f run="$GITHUB_RUN_ID"
+        env:
+          GH_REPO: ${{ github.repository }}

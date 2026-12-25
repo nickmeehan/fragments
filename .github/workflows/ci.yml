@@ -133,7 +133,7 @@ jobs:
   ui:
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
@@ -304,6 +304,10 @@ jobs:
               fi
             fi
             if [ "$code" != 000 ] && [ "$(jq -r '.status // ""' <<< "$job")" = completed ]; then
+              if [ "$(jq -r '"\(.conclusion) \(.runner_id // 0)"' <<< "$job")" = "cancelled 0" ]; then
+                echo "::error::The renders job got no Mac. This job runs again when that one does."
+                exit 1
+              fi
               echo "The renders job ended without keeping its pictures: nothing to report."
               exit 0
             fi
@@ -364,3 +368,19 @@ jobs:
           PICTURED_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
           gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$PICTURED_COMMIT"
+
+  again:
+    needs: [lint, linux, core, build, ui-tests, renders]
+    if: >-
+      ${{ !cancelled() && github.run_attempt < 4 && !github.event.pull_request.head.repo.fork
+      && contains(needs.*.result, 'abandoned') && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask again for the jobs that got no Mac
+        run: gh workflow run again.yml -f run="$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

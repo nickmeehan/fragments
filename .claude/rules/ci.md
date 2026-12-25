@@ -23,9 +23,12 @@ paths:
   dropped any job that waited 15 minutes for one. Jobs that open the app stay on Apple silicon, and so does `build`,
   which makes the app they open: on GitHub's Intel Macs, macOS freezes apps (actions/runner-images#14751) and takes
   their focus.
+- GitHub drops a job no Mac took in 15 minutes, and the run goes red. To the jobs that need it, its result then reads
+  `abandoned`, a word GitHub's docs leave out. `again` looks for that and starts `again.yml`, which waits for the run to
+  end and has GitHub run its failed jobs again. It takes two workflows as a run can't be run again before it ends.
 - GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
   `lint` ends before `build` does and takes none. `core` can outlast a build with nothing to compile, and then one
-  UI Mac starts only once `core` ends. A job that only gathers what others made (`ui`) runs on a Mac too, the one
-  the job before it gave back: GitHub starts a Mac in two seconds and an ubuntu runner in five to twenty. One that
-  waits on a single thing another job keeps starts with the run, on ubuntu, and watches for it, as `report` does for
-  renders' pictures.
+  UI Mac starts only once `core` ends. A job that only gathers what others made (`ui`) runs on ubuntu: GitHub starts
+  one in five to twenty seconds, and a Mac in two, but a run whose tests had all passed went red because its last job
+  got no Mac. One that waits on a single thing another job keeps starts with the run, on ubuntu, and watches for it,
+  as `report` does for renders' pictures.
