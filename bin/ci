@@ -62,7 +62,7 @@ run() {
     mtimes) step "mtimes" ruby ci/mtimes.rb ;;
     format) step "format" swift format format --in-place --recursive "${swift_sources[@]}" ;;
     lint) step "lint" swift format lint --strict --recursive "${swift_sources[@]}" ;;
-    comments) step "comments" bin/check-comments --doc-comments FragmentsCore/Sources/FragmentsAction ;;
+    comments) step "comments" bin/check-comments ;;
     core) step "core tests" swift test --package-path FragmentsCore ;;
     renders-tests) step "renders tests" ruby_tests renders ;;
     ci-tests) step "ci tests" ruby_tests ci ;;
