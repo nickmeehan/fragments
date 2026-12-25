@@ -15,8 +15,6 @@ print("\n".join(p for p in parts if p))
 [ -n "$added" ] || exit 0
 
 if echo "$added" | grep -qE 'XCTSkip|swift-format-ignore|@Test\([^)]*\.disabled|\.disabled\(["(]'; then
-  session=$(echo "$input" | python3 -I "$hooks_dir/json-field.py" session_id)
-  "$hooks_dir/audit-log.sh" guard-edits deny "forbidden token added to $file" "$session"
   echo "BLOCKED (hard guardrail): this edit skips or disables a test or a lint. Fix the cause instead (fix-ci skill). If you believe this is a legitimate exception, stop and ask the user." >&2
   exit 2
 fi

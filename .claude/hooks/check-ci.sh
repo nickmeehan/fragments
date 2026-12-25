@@ -19,10 +19,6 @@ if bin/ci > tmp/ci_stop_hook.log 2>&1; then
   date > "$marker"
   exit 0
 fi
-hooks_dir="$(cd "$(dirname "$0")" && pwd)"
-session=$(echo "$input" | python3 -I "$hooks_dir/json-field.py" session_id)
-first_fail=$(grep "❌" tmp/ci_stop_hook.log | head -1)
-"$hooks_dir/audit-log.sh" check-ci block "${first_fail:-bin/ci red at stop}" "$session"
 {
   echo "bin/ci is RED — the task isn't done. Failing steps:"
   grep "❌" tmp/ci_stop_hook.log

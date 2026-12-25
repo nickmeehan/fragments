@@ -61,6 +61,14 @@ class PrePushTest < Minitest::Test
     assert_git("push", "remote.git", "work")
   end
 
+  def test_main_only_takes_pull_requests
+    commit("green")
+    refute_pushed("work:main", "main only takes pull requests")
+    assert_git("push", "remote.git", "work")
+    assert_git("--git-dir", "remote.git", "update-ref", "refs/heads/main", "refs/heads/work")
+    refute_pushed(":main", "main only takes pull requests")
+  end
+
   def test_a_commit_is_checked_however_its_name_is_spelled
     commit("red")
     refute_pushed("HEAD@{0 seconds ago}:refs/heads/spelled", "bin/ci is red")

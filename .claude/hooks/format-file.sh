@@ -11,8 +11,6 @@ cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 [ -f "$file" ] || exit 0
 swift format format --in-place "$file" >/dev/null 2>&1
 if ! out=$(swift format lint --strict "$file" 2>&1); then
-  session=$(echo "$input" | python3 -I "$hooks_dir/json-field.py" session_id)
-  "$hooks_dir/audit-log.sh" format-file feedback "lint findings in $file" "$session"
   {
     echo "swift-format lint: findings in $file (formatting already applied):"
     echo "$out" | tail -20

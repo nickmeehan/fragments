@@ -86,6 +86,10 @@ case "${1:-}" in
   --ui) steps=(xcodegen ui-build ui-test) ;;
   *) steps=("$@") ;;
 esac
+if [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ] && [[ " ${steps[*]} " == *" ui-test "* ]]; then
+  echo "❌ the UI tests take over this Mac's keyboard and screen. Push and open the PR: CI runs them."
+  exit 1
+fi
 left_to_ci=()
 for name in "${steps[@]}"; do
   if [ $# = 0 ] && needs_a_mac "$name" && ! on_a_mac; then left_to_ci+=("$name"); else run "$name"; fi
