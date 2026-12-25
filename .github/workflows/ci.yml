@@ -133,7 +133,7 @@ jobs:
   ui:
     needs: ui-tests
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Every Mac's tests passed
