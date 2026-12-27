@@ -3,6 +3,12 @@ import FragmentsCore
 
 extension Usage {
     private static let launch = UUID()
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = true
+        configuration.httpCookieStorage = nil
+        return URLSession(configuration: configuration)
+    }()
 
     #if DEBUG
         private static let isRelease = false
@@ -19,7 +25,14 @@ extension Usage {
         let capture = request(
             key: key, launch: Usage.launch, version: version,
             system: "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)")
-        Task { _ = try? await URLSession.shared.data(for: capture) }
+        Task { _ = try? await Usage.session.data(for: capture) }
+    }
+
+    @MainActor static func dropWaitingIfSharingOff() {
+        guard !UserDefaults.standard.bool(forKey: Prefs.shareUsage) else { return }
+        Usage.session.getAllTasks { tasks in
+            for task in tasks { task.cancel() }
+        }
     }
 
     @MainActor static func sendCrashes() {

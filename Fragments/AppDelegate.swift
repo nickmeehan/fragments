@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @objc private func prefsChanged() {
         registerHotKeys()
         ActionHost.shared.resolve()
+        Usage.dropWaitingIfSharingOff()
     }
 
     private func registerHotKeys() {
