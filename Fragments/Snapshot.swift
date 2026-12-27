@@ -59,6 +59,9 @@ private final class Tour {
         }
         try await actionsSettled()
         for _ in 0..<50 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
+        guard !ActionHost.shared.isWatchStarting else {
+            throw Problem("a watch never reported, so the list would be drawn without its dots: see fixtures/rex")
+        }
         for _ in 0..<50 where Updater.shared.available == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let update = Updater.shared.available else {
             throw Problem("no update to draw: point FRAGMENTS_RELEASES at a newer release, as bin/renders does")
@@ -115,6 +118,7 @@ private final class Tour {
 
     private func actionsSettled() async throws {
         for _ in 0..<600 where ActionHost.shared.isRefreshing { try await Task.sleep(for: .milliseconds(200)) }
+        guard !ActionHost.shared.isRefreshing else { throw Problem("an action is still compiling after two minutes") }
     }
 
     private func everyScreen(_ update: Update) async throws {

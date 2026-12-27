@@ -129,7 +129,6 @@ private struct Row: View {
     let jump: String?
     let selected: Bool
     let titleDraft: Binding<String>?
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -143,16 +142,10 @@ private struct Row: View {
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
                 .frame(width: rowIconWidth)
-            if let titleDraft {
-                TextField(fragment.firstLine, text: titleDraft)
-                    .font(.fragmentHeading)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .modifier(AsksForFocusUntilItSticks(focused: $focused))
-                    .accessibilityIdentifier("title")
-            } else {
-                Text(fragment.heading).font(.fragmentHeading).lineLimit(1)
-            }
+            EditedInPlace(
+                Text(fragment.heading), draft: titleDraft, prompt: fragment.firstLine, identifier: "title"
+            )
+            .font(.fragmentHeading)
             Spacer()
             if let report, report.words != nil || report.sign != nil {
                 HStack(spacing: 5) {
@@ -237,6 +230,38 @@ private struct AsksForFocusUntilItSticks: ViewModifier {
                 do { try await Task.sleep(for: pauseBetweenFocusAsks) } catch { return }
             }
         }
+    }
+}
+
+private struct EditedInPlace: View {
+    let text: Text
+    let draft: Binding<String>?
+    let prompt: String
+    let identifier: String
+    @FocusState private var focused: Bool
+
+    init(_ text: Text, draft: Binding<String>?, prompt: String, identifier: String) {
+        self.text = text
+        self.draft = draft
+        self.prompt = prompt
+        self.identifier = identifier
+    }
+
+    var body: some View {
+        text
+            .lineLimit(1)
+            .opacity(draft == nil ? 1 : 0)
+            .accessibilityHidden(draft != nil)
+            .frame(maxWidth: draft == nil ? nil : .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                if let draft {
+                    TextField(prompt, text: draft)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .modifier(AsksForFocusUntilItSticks(focused: $focused))
+                        .accessibilityIdentifier(identifier)
+                }
+            }
     }
 }
 
@@ -394,7 +419,6 @@ struct ActionSettingsView: View {
     @Bindable var model: AppModel
     let id: String
     let dictation: Bool
-    @FocusState private var focused: Bool
 
     private var action: ActionInfo? { model.action(id, dictation: dictation) }
     private var specs: [SettingSpec] { action?.manifest?.settings ?? [] }
@@ -457,26 +481,16 @@ struct ActionSettingsView: View {
             .foregroundStyle(.secondary)
         case .text, .folder:
             let shown = stored ?? spec.placeholder ?? spec.defaultValue ?? ""
-            Text(shown.isEmpty ? " " : shown)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .opacity(editing ? 0 : 1)
-                .accessibilityHidden(editing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .topLeading) {
-                    if editing {
-                        TextField(spec.placeholder ?? "", text: $model.settingDraft)
-                            .textFieldStyle(.plain)
-                            .focused($focused)
-                            .modifier(AsksForFocusUntilItSticks(focused: $focused))
-                    }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .frame(width: 220, alignment: .leading)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
+            EditedInPlace(
+                Text(shown.isEmpty ? " " : shown).foregroundStyle(.secondary),
+                draft: editing ? $model.settingDraft : nil, prompt: spec.placeholder ?? "", identifier: "setting"
+            )
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .frame(width: 220, alignment: .leading)
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(editing ? Color.accentColor : Color.secondary.opacity(0.3)))
         }
     }
 }
