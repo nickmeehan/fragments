@@ -41,5 +41,6 @@ runs:
           ${{ steps.name.outputs.image }}
           ${{ steps.name.outputs.os }}
     - name: Judge a kept file by its contents, not the disk and inode it is on
+      if: ${{ runner.os == 'macOS' }}
       shell: bash
       run: defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
