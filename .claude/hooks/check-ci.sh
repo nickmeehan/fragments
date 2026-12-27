@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 set -uo pipefail
 input=$(cat)
-echo "$input" | grep -Eq '"stop_hook_active": *true' && exit 0
+[[ $input =~ \"stop_hook_active\":\ *true ]] && exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 [ -x bin/ci ] || exit 0
 mkdir -p tmp
-watched=(Fragments FragmentsCore FragmentsUITests project.yml bin .swift-format)
+checked_files() {
+  git ls-files -co --exclude-standard 2> /dev/null | sort | while IFS= read -r f; do [ -e "$f" ] && echo "$f"; done
+}
+changed_since() { checked_files | while IFS= read -r f; do [ "$f" -nt "$1" ] && echo "$f"; done; }
 
 marker=tmp/.ci_green
 if [ -f "$marker" ]; then
-  changed=$(find "${watched[@]}" -type f -newer "$marker" 2>/dev/null | grep -v '/\.build/' | head -1)
-  [ -z "$changed" ] && exit 0
-elif [ -z "$(git status --porcelain -- "${watched[@]}" 2>/dev/null)" ]; then
+  [ -z "$(changed_since "$marker")" ] && [ "$(checked_files)" = "$(cat "$marker")" ] && exit 0
+elif [ -z "$(git status --porcelain 2> /dev/null)" ]; then
   exit 0
 fi
 
 if bin/ci > tmp/ci_stop_hook.log 2>&1; then
-  date > "$marker"
+  checked_files > "$marker"
   exit 0
 fi
 {
