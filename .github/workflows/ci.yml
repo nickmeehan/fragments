@@ -10,25 +10,19 @@ env:
   UI_MACS: 4
 jobs:
   lint:
-    runs-on: macos-26-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: bin/ci format lint comments renders-tests ci-tests
-
-  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: bin/setup
-      - run: bin/ci
+      - run: bin/ci format lint comments renders-tests ci-tests
 
   core:
-    runs-on: macos-26-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: bin/setup
       - id: kept
         uses: ./.github/actions/kept-build
         with:
@@ -370,7 +364,7 @@ jobs:
           gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$PICTURED_COMMIT"
 
   again:
-    needs: [lint, linux, core, build, ui-tests, renders]
+    needs: [lint, core, build, ui-tests, renders]
     if: >-
       ${{ !cancelled() && github.run_attempt < 4 && !github.event.pull_request.head.repo.fork
       && contains(needs.*.result, 'abandoned') && !contains(needs.*.result, 'failure') }}

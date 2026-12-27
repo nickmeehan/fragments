@@ -67,6 +67,12 @@ class WorkflowTest < Minitest::Test
     assert_includes waited, 'select(.name == "renders")'
   end
 
+  def test_the_checks_main_requires_never_wait_for_a_mac
+    %w[lint core].each do |job|
+      refute_includes ci.dig("jobs", job, "runs-on"), "macos", "#{job}: main requires it, and a Mac can take an hour to come"
+    end
+  end
+
   def test_every_job_that_asks_for_a_mac_is_asked_for_again
     %w[ci.yml release.yml].each do |name|
       jobs = workflow(name)["jobs"]

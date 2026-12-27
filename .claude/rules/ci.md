@@ -17,18 +17,16 @@ paths:
   which job runs which.
 - What comes out the same from one run to the next is kept under a name made from everything it was made from
   (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
-- `linux` runs `bin/ci` as an agent's Linux box does, so a change made on a Mac can't break it there. It takes no Mac
-  and replaces nothing: `core` still runs on a Mac, where the app does.
-- `lint` and `core` run on Intel Macs (`macos-26-intel`). In December 2026 GitHub ran short of Apple silicon ones and
-  dropped any job that waited 15 minutes for one. Jobs that open the app stay on Apple silicon, and so does `build`,
-  which makes the app they open: on GitHub's Intel Macs, macOS freezes apps (actions/runner-images#14751) and takes
-  their focus.
+- `lint` and `core` run on Linux (`ubuntu-24.04`), as an agent's box does, so a change made on a Mac can't break
+  `bin/ci` there. They are the checks main requires, and they never wait for a Mac. The core tests meet Apple's
+  Foundation in `bin/ci` on a Mac, which the pre-push hook runs, and the app's builds compile Core against its SDK.
+- Jobs that open the app run on Apple silicon, and so does `build`, which makes the app they open: on GitHub's Intel
+  Macs, macOS freezes apps (actions/runner-images#14751) and takes their focus.
 - GitHub drops a job no Mac took in 15 minutes, and the run goes red. To the jobs that need it, its result then reads
   `abandoned`, a word GitHub's docs leave out. `again` looks for that and starts `again.yml`, which waits for the run to
   end and has GitHub run its failed jobs again. It takes two workflows as a run can't be run again before it ends.
-- GitHub runs five Mac jobs at once. A Mac job that runs beside the UI tests takes one of their Macs (`UI_MACS`).
-  `lint` ends before `build` does and takes none. `core` can outlast a build with nothing to compile, and then one
-  UI Mac starts only once `core` ends. A job that only gathers what others made (`ui`) runs on ubuntu: GitHub starts
+- GitHub runs five Mac jobs at once: `UI_MACS` for the UI tests and one for `renders`. A new Mac job beside them
+  takes one of the UI Macs. A job that only gathers what others made (`ui`) runs on ubuntu: GitHub starts
   one in five to twenty seconds, and a Mac in two, but a run whose tests had all passed went red because its last job
   got no Mac. One that waits on a single thing another job keeps starts with the run, on ubuntu, and watches for it,
   as `report` does for renders' pictures.
