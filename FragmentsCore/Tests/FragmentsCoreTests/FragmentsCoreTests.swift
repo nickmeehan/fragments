@@ -826,6 +826,14 @@ private func temporaryStore() -> FragmentStore {
         #expect(try model.store.all().first?.action == "remind")
     }
 
+    @Test func theKickoffsCursorStaysWhenTheFilterFieldWritesBackItsText() {
+        let model = makeFullModel()
+        _ = model.handle(.command(AppModel.kickoffsChord))
+        _ = model.handle(.down)
+        model.setKickoffFilter("")
+        #expect(model.kickoffSelection == 1, "SwiftUI's field writes its text back unchanged as it takes focus")
+    }
+
     @Test func escapeFromKickoffsKeepsTheDraft() {
         let model = makeFullModel()
         model.draft = "not yet"

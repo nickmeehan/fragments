@@ -270,9 +270,9 @@ enum ActionProgram {
         let errors = Pipe()
         process.standardError = errors
         try process.run()
+        let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             throw Failure(description: "Nothing opened \(url.scheme ?? "")://… \(detail)")
         }
     }

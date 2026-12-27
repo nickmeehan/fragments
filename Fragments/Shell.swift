@@ -23,6 +23,7 @@ enum Shell {
         } catch {
             return (-1, error.localizedDescription)
         }
+        let read = readWhileItRuns(pipe.fileHandleForReading)
         if let stdin, let input {
             stdin.fileHandleForWriting.write(input)
             try? stdin.fileHandleForWriting.close()
@@ -38,9 +39,23 @@ enum Shell {
             }
         }
         process.waitUntilExit()
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let output = String(decoding: read(), as: UTF8.self)
         log.info("\(argv.joined(separator: " "), privacy: .public) → \(process.terminationStatus)")
         return (process.terminationStatus, output)
+    }
+
+    private static func readWhileItRuns(_ handle: FileHandle) -> () -> Data {
+        let all = OSAllocatedUnfairLock(initialState: Data())
+        let ended = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            let data = handle.readDataToEndOfFile()
+            all.withLock { $0 = data }
+            ended.signal()
+        }
+        return {
+            ended.wait()
+            return all.withLock { $0 }
+        }
     }
 
     static func stream(
