@@ -106,6 +106,13 @@ class SourcesTest < Minitest::Test
     assert_equal kinds.sort, named.fetch("fragment_create").sort, "site/privacy/ names every kind fragment_create says"
   end
 
+  def test_crash_reports_skip_the_version_a_build_has_until_a_release_sets_one
+    unreleased = read("FragmentsCore/Sources/FragmentsCore/Crash.swift")[/unreleasedVersion = "([^"]+)"/, 1]
+    assert_equal [unreleased], read("project.yml").scan(/MARKETING_VERSION: "([^"]+)"/).flatten.uniq,
+                 "a Debug build crashes as project.yml's version, and the release app must not send it"
+    assert_match(/MARKETING_VERSION="\$version"/, read("bin/build-release"), "a release sets its own version")
+  end
+
   def test_nothing_reads_keys_in_a_way_that_needs_a_privacy_grant
     assert_empty app_sources_matching(/\baddGlobalMonitorForEvents\b|\bCGEventTapCreate\w*|\bIOHIDManager\w*/),
                  "hotkeys are Carbon's RegisterEventHotKey, which needs no Accessibility or Input Monitoring grant"
