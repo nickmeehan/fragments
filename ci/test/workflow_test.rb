@@ -10,7 +10,7 @@ class WorkflowTest < Minitest::Test
   MACS_GITHUB_RUNS_AT_ONCE = 5
 
   def workflow(name)
-    YAML.load_file(File.join(ROOT, ".github/workflows", name))
+    YAML.load_file(File.join(ROOT, ".github/workflows", name), aliases: true)
   end
 
   def ci
@@ -74,6 +74,13 @@ class WorkflowTest < Minitest::Test
       refute_empty asking, name
       assert_empty asking - Array(jobs.dig("again", "needs")), name
       assert_includes jobs.dig("again", "if"), "abandoned", name
+    end
+  end
+
+  def test_only_the_last_try_asks_avrea
+    last = ci.dig("jobs", "again", "if")[/run_attempt < (\d+)/, 1]
+    %w[build ui-tests renders].each do |job|
+      assert_includes ci.dig("jobs", job, "runs-on"), "run_attempt == #{last} && 'avrea", job
     end
   end
 
