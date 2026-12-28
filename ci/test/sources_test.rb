@@ -29,6 +29,23 @@ class SourcesTest < Minitest::Test
                  "needs no grant, and a Process is stopped as `process.terminate()`"
   end
 
+  def test_a_launch_quits_the_other_copies_before_it_registers_a_hotkey
+    launch = read("Fragments/AppDelegate.swift")[/func applicationDidFinishLaunching\(.*?^    \}/m]
+    assert_match(/\bquitOtherCopies\(\).*\bregisterHotKeys\(\)/m, launch, "a hotkey another copy still holds can't be registered")
+  end
+
+  def test_the_panel_stays_up_while_the_app_is_inactive
+    panel = read("Fragments/PanelController.swift")
+    assert_includes panel, ".nonactivatingPanel"
+    assert_includes panel, "hidesOnDeactivate = false",
+                    "macOS may refuse to activate the app, and an NSPanel hides while its app is inactive"
+  end
+
+  def test_usage_waits_for_the_mac_to_be_online
+    assert_includes read("Fragments/Usage+Send.swift"), ".waitsForConnectivity = true",
+                    "what's sent offline is lost without a word, and Debug builds send nothing, so nobody would see it"
+  end
+
   def test_nothing_changes_the_process_environment_a_process_starts_with
     swift = %w[Fragments FragmentsCore FragmentsUITests].flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }
     changing = swift.select { |path| File.read(path, encoding: "UTF-8").match?(/\b(setenv|unsetenv|putenv)\(/) }
