@@ -831,7 +831,7 @@ private func temporaryStore() -> FragmentStore {
         _ = model.handle(.command(AppModel.kickoffsChord))
         _ = model.handle(.down)
         model.setKickoffFilter("")
-        #expect(model.kickoffSelection == 1, "SwiftUI's field writes its text back unchanged as it takes focus")
+        #expect(model.kickoffSelection == 1, "SwiftUI's field writes its text back unchanged as it gives up focus")
     }
 
     @Test func escapeFromKickoffsKeepsTheDraft() {
