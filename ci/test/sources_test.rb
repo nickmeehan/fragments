@@ -29,6 +29,43 @@ class SourcesTest < Minitest::Test
                  "needs no grant, and a Process is stopped as `process.terminate()`"
   end
 
+  def test_a_key_the_app_took_is_never_handed_back_to_appkit_which_beeps
+    refute_empty app_sources_matching(/addLocalMonitorForEvents/)
+    assert_empty app_sources_matching(/\?\?\s*event\b|->\s*NSEvent\?/),
+                 "nil means both `swallow it` and `no self`: say which with KeyRouting, and switch over it"
+  end
+
+  def test_the_first_thing_a_launch_does_is_quit_the_other_copies
+    first = read("Fragments/AppDelegate.swift")[/func applicationDidFinishLaunching\([^)]*\) \{\n\s*([^\n]+)/, 1]
+    assert_equal "quitOtherCopies()", first, "two copies fight over the hotkeys: the other goes before any is registered"
+  end
+
+  def test_a_panel_that_never_activates_the_app_stays_up_while_the_app_is_inactive
+    panels = app_sources_matching(/\.nonactivatingPanel\b/)
+    refute_empty panels
+    assert_equal panels.size, app_sources_matching(/\.hidesOnDeactivate = false\b/).size,
+                 "an NSPanel hides while its app is inactive, which this app always is"
+  end
+
+  def test_an_icon_only_known_at_run_time_has_a_width_of_its_own
+    icons = swift_in("Fragments").flat_map do |path|
+      File.read(path, encoding: "UTF-8").scan(/Image\(systemName: (?!")[^)]*\)(?:\s*\.\w+(?:\([^()]*\))?)*/)
+    end
+    refute_empty icons
+    assert_empty icons.reject { |icon| icon.match?(/\.frame\(width: \w+\)/) },
+                 "symbols differ in width, so the text after them stops lining up from row to row"
+  end
+
+  def test_usage_waits_for_the_mac_to_be_online
+    sending = swift_in("Fragments").map { |path| File.read(path, encoding: "UTF-8") }
+                                   .select { |source| source.match?(/extension Usage\b/) && source.include?("URLSession") }
+    refute_empty sending
+    sending.each do |source|
+      assert_equal source.scan(/URLSessionConfiguration\.\w+/).size,
+                   source.scan(/\.waitsForConnectivity = true\b/).size, "without it, what happens offline is lost"
+    end
+  end
+
   def test_nothing_changes_the_process_environment_a_process_starts_with
     swift = %w[Fragments FragmentsCore FragmentsUITests].flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }
     changing = swift.select { |path| File.read(path, encoding: "UTF-8").match?(/\b(setenv|unsetenv|putenv)\(/) }
