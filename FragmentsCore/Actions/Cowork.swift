@@ -41,8 +41,11 @@ extension Cowork {
 
     private static let escapedInJSON: Set<Character> = ["\"", "\\"]
 
-    static func draft(for fragment: Fragment) -> URL {
-        URL(string: "claude://cowork/new?q=" + fragment.text.queryEscaped)!
+    static func draft(for fragment: Fragment) throws -> URL {
+        guard let link = URL(string: "claude://cowork/new?q=" + fragment.text.queryEscaped) else {
+            throw Problem("The thought doesn't fit in a link.")
+        }
+        return link
     }
 
     static func task(_ id: String) -> URL? {

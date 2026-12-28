@@ -139,7 +139,7 @@ private struct Listen: DictationTool {
         #expect(
             ActionProgram.manifest(of: WisprFlow.self)
                 == Manifest(name: "Wispr Flow", chord: "", type: "dictation", icon: "mic"))
-        #expect(WisprFlow.link.absoluteString == "wispr-flow://start-hands-free")
+        #expect(URL(string: WisprFlow.link)?.absoluteString == "wispr-flow://start-hands-free")
     }
 }
 
@@ -357,7 +357,7 @@ private func lengthPrefixed(_ id: String) -> String {
         let text = "Draft the Q2 update: 1+1 & \"why\"?\nsecond line — caf\u{E9}"
         var fragment = sample
         fragment.text = text
-        let url = Cowork.draft(for: fragment)
+        let url = try Cowork.draft(for: fragment)
         let escaped =
             "Draft%20the%20Q2%20update%3A%201%2B1%20%26%20%22why%22%3F%0A"
             + "second%20line%20%E2%80%94%20caf%C3%A9"

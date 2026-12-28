@@ -29,7 +29,7 @@ public enum Usage: Equatable, Sendable {
         return (isNew ? [.appInstall] : []) + [.appStart] + (updated ? [.appUpdate] : [])
     }
 
-    static let endpoint = URL(string: "https://us.i.posthog.com/i/v1/analytics/events")!
+    static let endpoint = URL(literal: "https://us.i.posthog.com/i/v1/analytics/events")
 
     public func request(key: String, launch: UUID, version: String, system: String, at date: Date = .now)
         -> URLRequest
