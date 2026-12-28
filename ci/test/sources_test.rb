@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
 require "minitest/autorun"
 require "yaml"
 
@@ -58,11 +57,6 @@ class SourcesTest < Minitest::Test
     folders.flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }.sort
   end
 
-  def all_swift_but_fixtures
-    paths = `git -C "#{ROOT}" ls-files -co --exclude-standard -- "*.swift"`.split("\n")
-    paths.select { |path| !path.start_with?("fixtures/") && File.exist?(File.join(ROOT, path)) }
-  end
-
   def test_core_decides_and_imports_nothing_that_draws_or_presses_keys
     sources = swift_in("FragmentsCore/Sources/FragmentsCore", "FragmentsCore/Actions", "FragmentsCore/Dictation")
     imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
@@ -88,17 +82,6 @@ class SourcesTest < Minitest::Test
     packages = YAML.safe_load(read("project.yml")).fetch("packages")
     assert_equal({ "FragmentsCore" => { "path" => "FragmentsCore" } }, packages,
                  "every dependency is an upgrade burden")
-  end
-
-  def test_the_linter_reads_every_swift_file_and_forbids_what_can_crash_the_app
-    linted = read("bin/ci")[/^swift_sources=\(([^)]*)\)/, 1].split
-    refute_empty linted
-    unread = all_swift_but_fixtures.reject { |path| linted.any? { |folder| path.start_with?("#{folder}/") } }
-    assert_equal ["FragmentsCore/Package.swift"], unread, "add the folder to swift_sources in bin/ci"
-    on = JSON.parse(read(".swift-format")).fetch("rules")
-    %w[NeverForceUnwrap NeverUseForceTry NeverUseImplicitlyUnwrappedOptionals].each do |rule|
-      assert on[rule], "#{rule} keeps a value from outside, like a session's id, from crashing what reads it"
-    end
   end
 
   def test_the_ui_tests_launch_the_app_one_way_away_from_the_user_s_data

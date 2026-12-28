@@ -8,11 +8,13 @@ let package = Package(
     targets: [
         .target(name: "FragmentsAction"),
         .target(name: "FragmentsCore", dependencies: ["FragmentsAction"]),
-        .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
+        .executableTarget(
+            name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
         .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Rex.swift"]),
         .executableTarget(
             name: "WisprFlow", dependencies: ["FragmentsAction"], path: "Dictation", sources: ["WisprFlow.swift"]),
         .testTarget(
-            name: "FragmentsCoreTests", dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex", "WisprFlow"]),
+            name: "FragmentsCoreTests",
+            dependencies: ["FragmentsCore", "FragmentsAction", "Cowork", "Rex", "WisprFlow"]),
     ]
 )

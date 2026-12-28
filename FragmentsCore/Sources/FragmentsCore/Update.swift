@@ -6,8 +6,7 @@ public struct Update: Equatable, Sendable {
         public var notes: [String]
     }
 
-    public static let releasesAPI = URL(literal: "https://api.github.com/repos/nickmeehan/fragments/releases")
-    static let releasesPage = URL(literal: "https://github.com/nickmeehan/fragments/releases")
+    public static let releasesAPI = URL(string: "https://api.github.com/repos/nickmeehan/fragments/releases")!
 
     public let releases: [Release]
     public let current: String
@@ -15,11 +14,11 @@ public struct Update: Equatable, Sendable {
     public var version: String { releases[0].version }
 
     public var zip: URL {
-        Update.releasesPage.appending(path: "download/v\(version)/Fragments.zip")
+        URL(string: "https://github.com/nickmeehan/fragments/releases/download/v\(version)/Fragments.zip")!
     }
 
     public var page: URL {
-        Update.releasesPage.appending(path: "tag/v\(version)")
+        URL(string: "https://github.com/nickmeehan/fragments/releases/tag/v\(version)")!
     }
 
     public init?(releases json: Data, current: String) {

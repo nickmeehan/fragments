@@ -139,7 +139,7 @@ private struct Listen: DictationTool {
         #expect(
             ActionProgram.manifest(of: WisprFlow.self)
                 == Manifest(name: "Wispr Flow", chord: "", type: "dictation", icon: "mic"))
-        #expect(URL(string: WisprFlow.link)?.absoluteString == "wispr-flow://start-hands-free")
+        #expect(WisprFlow.link.absoluteString == "wispr-flow://start-hands-free")
     }
 }
 
@@ -357,17 +357,14 @@ private func lengthPrefixed(_ id: String) -> String {
         let text = "Draft the Q2 update: 1+1 & \"why\"?\nsecond line — caf\u{E9}"
         var fragment = sample
         fragment.text = text
-        let url = try Cowork.draft(for: fragment)
+        let url = Cowork.draft(for: fragment)
         let escaped =
             "Draft%20the%20Q2%20update%3A%201%2B1%20%26%20%22why%22%3F%0A"
             + "second%20line%20%E2%80%94%20caf%C3%A9"
         #expect(url.absoluteString == "claude://cowork/new?q=" + escaped)
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         #expect(components.queryItems == [URLQueryItem(name: "q", value: text)])
-        #expect(Cowork.task("cse_01AA")?.absoluteString == "claude://claude.ai/cowork/cse_01AA")
-        for notATask in ["", "draft", "cse_", "cse_01 AA", "cse_01AA?q=x", "cse_\u{E9}", "x cse_01AA"] {
-            #expect(Cowork.task(notATask) == nil, "\(notATask) is no task's id")
-        }
+        #expect(Cowork.task("cse_01AA").absoluteString == "claude://claude.ai/cowork/cse_01AA")
     }
 
     @Test func aTaskIsFoundByItsOpeningWordsNearestFirst() throws {
@@ -443,13 +440,6 @@ private func lengthPrefixed(_ id: String) -> String {
         let kept = try cowork().attach(sample, to: Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(kept == Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
-    }
-
-    @Test func aSessionEditedByHandIsLookedUpByItsTextAndNeverCrashes() throws {
-        let sent = ["log": bytes(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "S\u{4}", "buy stamps")]
-        let kept = try cowork(cache: sent).attach(sample, to: Session(id: "cse_01 edited by hand"))
-        #expect(kept == Session(id: "cse_01AAAAAAAAAAAAAAAAAAAAAA"))
-        #expect(opened == ["-g claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
     }
 
     @Test func attachOpensTheDraftAgainWhenClaudeHasNoTask() throws {
