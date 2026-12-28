@@ -413,7 +413,8 @@ final class CaptureFlowTests: XCTestCase {
                 static let chord: Chord = "cmd+t"
 
                 func start(_ fragment: Fragment) throws -> Session {
-                    Session(id: "T-1")
+                    FileHandle.standardError.write(Data(repeating: 0x0A, count: 200_000))
+                    return Session(id: "T-1")
                 }
 
                 func attach(_ fragment: Fragment, to session: Session) throws -> Session {
