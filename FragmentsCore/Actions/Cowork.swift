@@ -115,9 +115,9 @@ extension Cowork {
         let errors = Pipe()
         process.standardError = errors
         try process.run()
-        let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
+            let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             throw Problem("The Claude app didn't open \(url.scheme ?? "")://… Is it installed?\n" + detail)
         }
     }
