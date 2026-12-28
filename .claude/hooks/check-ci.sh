@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 input=$(cat)
-[[ $input =~ \"stop_hook_active\":\ *true ]] && exit 0
+echo "$input" | grep -Eq '"stop_hook_active": *true' && exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 [ -x bin/ci ] || exit 0
 mkdir -p tmp
