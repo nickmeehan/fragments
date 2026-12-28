@@ -57,6 +57,11 @@ class SourcesTest < Minitest::Test
     folders.flat_map { |folder| Dir[File.join(ROOT, folder, "**/*.swift")] }.sort
   end
 
+  def all_swift_but_fixtures
+    paths = `git -C "#{ROOT}" ls-files -co --exclude-standard -- "*.swift"`.split("\n")
+    paths.select { |path| !path.start_with?("fixtures/") && File.exist?(File.join(ROOT, path)) }
+  end
+
   def test_core_decides_and_imports_nothing_that_draws_or_presses_keys
     sources = swift_in("FragmentsCore/Sources/FragmentsCore", "FragmentsCore/Actions", "FragmentsCore/Dictation")
     imports = sources.flat_map { |path| File.read(path, encoding: "UTF-8").scan(/^\s*(?:@\w+\s+)?import\s+(\w+)/) }
@@ -67,6 +72,20 @@ class SourcesTest < Minitest::Test
   def test_only_the_shell_starts_a_process
     starting = app_sources_matching(/\bProcess\(\)/).reject { |found| found.start_with?("Fragments/Shell.swift:") }
     assert_empty starting, "start it with Shell.run, which gives it the user's login-shell PATH"
+  end
+
+  def test_a_program_s_output_is_read_while_it_runs
+    waiting = all_swift_but_fixtures.reject { |path| path.include?("Tests/") }.flat_map do |path|
+      read(path).split(/^(?= *(?:[\w@]+ )*func )/).select { |code| code.include?("Pipe()") && code.include?("waitUntilExit()") }
+                .map { |code| [path, code] }
+    end
+    assert_operator waiting.size, :>=, 3, "Shell, Rex and what opens a link start a program and wait for it"
+    late = waiting.reject do |_, code|
+      read_at = code.index(/\breadDataToEndOfFile\(\)|\breadToEnd\(\)|\breadWhileItRuns\(/)
+      read_at && read_at < code.index(/\bwaitUntilExit\(\)|\bisRunning\b/)
+    end
+    assert_empty late.map { |path, code| "#{path}: #{code[/func \w+/]}" },
+                 "a pipe holds 64 KB: past that the program waits for a reader, and a reader who waits for it never comes"
   end
 
   def test_nothing_opts_out_of_strict_concurrency
