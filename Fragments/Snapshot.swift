@@ -58,7 +58,10 @@ private final class Tour {
             throw Problem("a working dot would pulse in the pictures: turn on Reduce Motion, as CI's Macs have it")
         }
         try await actionsSettled()
-        for _ in 0..<50 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
+        guard !ActionHost.shared.isWatchStarting else {
+            throw Problem("a watch never reported, so the list would be drawn without its dots: see fixtures/rex")
+        }
         for _ in 0..<50 where Updater.shared.available == nil { try await Task.sleep(for: .milliseconds(100)) }
         guard let update = Updater.shared.available else {
             throw Problem("no update to draw: point FRAGMENTS_RELEASES at a newer release, as bin/renders does")
@@ -115,6 +118,7 @@ private final class Tour {
 
     private func actionsSettled() async throws {
         for _ in 0..<600 where ActionHost.shared.isRefreshing { try await Task.sleep(for: .milliseconds(200)) }
+        guard !ActionHost.shared.isRefreshing else { throw Problem("an action is still compiling after two minutes") }
     }
 
     private func everyScreen(_ update: Update) async throws {
@@ -377,6 +381,7 @@ private final class Tour {
     }
 
     private func save(_ image: CGImage, as name: String) throws {
+        guard !image.isClear else { throw Problem("nothing is drawn in \(name)") }
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: directory.appending(path: "\(name).png"))
