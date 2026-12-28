@@ -364,7 +364,10 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(url.absoluteString == "claude://cowork/new?q=" + escaped)
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         #expect(components.queryItems == [URLQueryItem(name: "q", value: text)])
-        #expect(Cowork.task("cse_01AA").absoluteString == "claude://claude.ai/cowork/cse_01AA")
+        #expect(Cowork.task("cse_01AA")?.absoluteString == "claude://claude.ai/cowork/cse_01AA")
+        for notATask in ["", "draft", "cse_", "cse_01 AA", "cse_01AA?q=x", "cse_\u{E9}", "x cse_01AA"] {
+            #expect(Cowork.task(notATask) == nil, "\(notATask) is no task's id")
+        }
     }
 
     @Test func aTaskIsFoundByItsOpeningWordsNearestFirst() throws {
@@ -440,6 +443,13 @@ private func lengthPrefixed(_ id: String) -> String {
         let kept = try cowork().attach(sample, to: Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(kept == Session(id: "cse_01BBBBBBBBBBBBBBBBBBBBBB"))
         #expect(opened == ["-g claude://claude.ai/cowork/cse_01BBBBBBBBBBBBBBBBBBBBBB"])
+    }
+
+    @Test func aSessionEditedByHandIsLookedUpByItsTextAndNeverCrashes() throws {
+        let sent = ["log": bytes(lengthPrefixed("cse_01AAAAAAAAAAAAAAAAAAAAAA"), "S\u{4}", "buy stamps")]
+        let kept = try cowork(cache: sent).attach(sample, to: Session(id: "cse_01 edited by hand"))
+        #expect(kept == Session(id: "cse_01AAAAAAAAAAAAAAAAAAAAAA"))
+        #expect(opened == ["-g claude://claude.ai/cowork/cse_01AAAAAAAAAAAAAAAAAAAAAA"])
     }
 
     @Test func attachOpensTheDraftAgainWhenClaudeHasNoTask() throws {
