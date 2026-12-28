@@ -24,7 +24,7 @@ module Renders
 
     attr_reader :width, :height, :rows
 
-    def self.unpacked(path)
+    def self.read(path)
       data = File.binread(path)
       raise Unreadable, "#{path} is not a PNG" unless data.start_with?(SIGNATURE)
 
@@ -43,18 +43,7 @@ module Renders
         raise Unreadable, "#{path}: only 8-bit RGB or RGBA PNGs without interlacing can be read"
       end
 
-      [width, height, channels, Zlib::Inflate.inflate(packed)]
-    end
-
-    def self.clear?(path)
-      width, height, channels, raw = unpacked(path)
-      stride = width * channels
-      (0...height).all? { |y| raw.byteslice(y * (stride + 1) + 1, stride).count("\0") == stride }
-    end
-
-    def self.read(path)
-      width, height, channels, raw = unpacked(path)
-      rows = unfilter(raw, width * channels, channels)
+      rows = unfilter(Zlib::Inflate.inflate(packed), width * channels, channels)
       rows.map! { |row| row.each_slice(3).flat_map { |pixel| pixel << 255 } } if channels == 3
       new(width, height, rows.map { |row| row.pack("C*") })
     end

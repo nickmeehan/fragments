@@ -25,7 +25,6 @@ module Renders
       @screens = Screens.sort(directory, order: exports.map(&:first))
       @error = stopped("head", "The tour stopped early, so screens after that point have no picture") ||
                stopped("base", "The base's tour stopped early, so screens after that point only look new")
-      @error ||= clear(pictures)
       @error ||= "No counters were saved, so nothing says what the pictures drew." unless coverage
       @error ||= "The counters name no view code under #{root}." if coverage && coverage.regions.empty?
     end
@@ -102,11 +101,6 @@ module Renders
     def stopped(side, saying)
       log = File.join(@directory, side, "error.txt")
       "#{saying}: #{File.read(log, encoding: "UTF-8").strip}" if File.exist?(log)
-    end
-
-    def clear(pictures)
-      empty = pictures.sort.select { |name| Picture.clear?(File.join(@directory, "head", "#{name}.png")) }
-      "Nothing is drawn in #{empty.join(", ")}: it was imaged before the window drew." unless empty.empty?
     end
 
     def heading

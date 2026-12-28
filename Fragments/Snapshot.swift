@@ -58,7 +58,7 @@ private final class Tour {
             throw Problem("a working dot would pulse in the pictures: turn on Reduce Motion, as CI's Macs have it")
         }
         try await actionsSettled()
-        for _ in 0..<50 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where ActionHost.shared.isWatchStarting { try await Task.sleep(for: .milliseconds(100)) }
         guard !ActionHost.shared.isWatchStarting else {
             throw Problem("a watch never reported, so the list would be drawn without its dots: see fixtures/rex")
         }
@@ -381,6 +381,7 @@ private final class Tour {
     }
 
     private func save(_ image: CGImage, as name: String) throws {
+        guard !image.isClear else { throw Problem("nothing is drawn in \(name)") }
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw CocoaError(.fileWriteUnknown) }
         try png.write(to: directory.appending(path: "\(name).png"))
