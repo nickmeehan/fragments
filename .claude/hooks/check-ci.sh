@@ -6,7 +6,7 @@ cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 [ -x bin/ci ] || exit 0
 mkdir -p tmp
 checked_files() {
-  git ls-files -co --exclude-standard 2> /dev/null | sort | while IFS= read -r f; do [ -e "$f" ] && echo "$f"; done
+  git -c core.quotePath=off ls-files -co --exclude-standard 2> /dev/null | sort | while IFS= read -r f; do [ -e "$f" ] && echo "$f"; done
 }
 changed_since() { checked_files | while IFS= read -r f; do [ "$f" -nt "$1" ] && echo "$f"; done; }
 

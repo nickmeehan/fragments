@@ -47,6 +47,7 @@ class StopHookTest < Minitest::Test
         "a check changed" => -> { File.write("#{checkout}/ci/a_test.rb", "a") },
         "a file deleted" => -> { FileUtils.rm("#{checkout}/Fragments/A.swift") },
         "a new file" => -> { File.write("#{checkout}/new.yml", "a") },
+        "a new file with an accent" => -> { File.write("#{checkout}/Fragments/Café.swift", "a") },
         "a hook changed" => -> { File.write("#{checkout}/.claude/settings.json", "a") } }.each do |what, change|
         before = runs(checkout)
         change.call
