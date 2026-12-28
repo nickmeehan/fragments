@@ -77,6 +77,33 @@ class SourcesTest < Minitest::Test
                  "a value crossed an isolation boundary: make it Sendable, or keep the work on the main actor"
   end
 
+  def structs_in_the_app
+    swift_in("Fragments").flat_map do |path|
+      File.read(path, encoding: "UTF-8").scan(/^(?:private |fileprivate )?struct (\w+)[^\n]*\{\n(.*?)^\}/m)
+    end
+  end
+
+  def test_a_field_asks_for_focus_until_it_sticks
+    focusing = structs_in_the_app.select { |_, body| body.include?("@FocusState") }
+    refute_empty focusing
+    focusing.each do |name, body|
+      states = body.scan(/@FocusState[^\n]*\bvar (\w+)/).flatten
+      states.each do |state|
+        assert_includes body, "AsksForFocusUntilItSticks(focused: $#{state}", "#{name}: SwiftUI can drop a single ask"
+        refute_match(/(?<![\w.])(?:self\.)?#{state}(?:\.wrappedValue)? = /, body, "#{name}: SwiftUI can drop a single ask")
+      end
+    end
+  end
+
+  def test_a_field_never_takes_the_place_of_the_text_it_edits_which_moves_its_row
+    refute_empty app_sources_matching(/\bTextField\(/)
+    either_or = /(?=^( *)(?:\} else )?if [^\n]*\{\n\s*(\w+)\((?:(?!^\1\}).)*^\1\} else \{\n\s*(\w+)\()/m
+    swaps = swift_in("Fragments").select do |path|
+      File.read(path, encoding: "UTF-8").scan(either_or).any? { |_, one, other| [one, other].sort == %w[Text TextField] }
+    end
+    assert_empty swaps.map { |path| File.basename(path) }, "lay the field over the text with EditedInPlace"
+  end
+
   def test_fragments_depends_on_nothing_beyond_apple_s_frameworks
     refute_match(/\.package\(/, read("FragmentsCore/Package.swift"), "every dependency is an upgrade burden")
     packages = YAML.safe_load(read("project.yml")).fetch("packages")
