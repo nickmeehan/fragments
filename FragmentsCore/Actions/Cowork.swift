@@ -17,13 +17,15 @@ struct Cowork: LaunchAction {
     }
 
     func attach(_ fragment: Fragment, to session: Session) throws -> Session {
-        let found =
-            session.id == Cowork.draftID ? Cowork.taskID(startingWith: fragment.text, in: cache) : session.id
-        guard let id = found else {
+        if let task = Cowork.task(session.id) {
+            try open(task)
+            return session
+        }
+        guard let id = Cowork.taskID(startingWith: fragment.text, in: cache), let task = Cowork.task(id) else {
             try open(Cowork.draft(for: fragment))
             return session
         }
-        try open(Cowork.task(id))
+        try open(task)
         return Session(id: id)
     }
 }
@@ -35,6 +37,7 @@ extension Cowork {
     }
 
     static let draftID = "draft"
+    private static let taskPrefix = "cse_"
 
     private static let escapedInJSON: Set<Character> = ["\"", "\\"]
 
@@ -42,8 +45,10 @@ extension Cowork {
         URL(string: "claude://cowork/new?q=" + fragment.text.queryEscaped)!
     }
 
-    static func task(_ id: String) -> URL {
-        URL(string: "claude://claude.ai/cowork/" + id)!
+    static func task(_ id: String) -> URL? {
+        let afterPrefix = id.utf8.dropFirst(taskPrefix.utf8.count)
+        guard id.hasPrefix(taskPrefix), !afterPrefix.isEmpty, afterPrefix.allSatisfy(isAlphanumeric) else { return nil }
+        return URL(string: "claude://claude.ai/cowork/" + id)
     }
 
     var cache: URL {
@@ -78,7 +83,7 @@ extension Cowork {
     }
 
     static func taskIDs(in data: Data) -> [(at: Int, id: String)] {
-        let prefix = Data("cse_".utf8)
+        let prefix = Data(taskPrefix.utf8)
         var ids: [(at: Int, id: String)] = []
         var from = data.startIndex
         while let found = data.range(of: prefix, in: from..<data.endIndex) {
