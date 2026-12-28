@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "minitest/autorun"
 require "open3"
 require "tmpdir"
@@ -119,5 +120,30 @@ class WorkflowTest < Minitest::Test
     script = File.read(File.join(ROOT, "bin/ci"), encoding: "UTF-8")
     steps = script.scan(/^    ([\w-]+)\)/).flatten
     assert_equal steps, script[/its steps: ([\w -]+)"/, 1].split
+  end
+
+  DONE_ON_THE_WAY_BY = { "build" => "ui-build" }.freeze
+
+  def test_every_step_bin_ci_has_runs_on_every_pull_request
+    named = File.read(File.join(ROOT, "bin/ci"), encoding: "UTF-8")[/its steps: ([\w -]+)"/, 1].split
+    always = ci["jobs"].values.reject { |job| job["if"] }.flat_map { |job| job.fetch("steps", []) }.reject { |step| step["if"] }
+    ran = always.flat_map { |step| step["run"].to_s.scan(%r{(?<![\w/.-])bin/ci((?:[ \t]+[\w-]+)+)}) }.flatten.flat_map(&:split)
+    assert_empty named.map { |step| DONE_ON_THE_WAY_BY.fetch(step, step) } - ran,
+                 "a step no pull request runs goes stale unseen"
+  end
+
+  def test_the_report_asks_again_for_a_zip_github_does_not_have_yet
+    script = steps("report").filter_map { |step| step["run"] }.find { |run| run.include?("/zip") }
+    Dir.mktmpdir do |folder|
+      FileUtils.mkdir_p("#{folder}/stubs")
+      { "gh" => %([ -e "#{folder}/asked" ] && echo zip && exit 0\ntouch "#{folder}/asked"\necho "HTTP 404" >&2\nexit 1),
+        "sleep" => "exit 0", "unzip" => %(grep -qx zip "#{folder}/renders.zip") }.each do |tool, script_of_tool|
+        File.write("#{folder}/stubs/#{tool}", "#!/bin/sh\n#{script_of_tool}\n")
+        File.chmod(0o755, "#{folder}/stubs/#{tool}")
+      end
+      environment = { "PATH" => "#{folder}/stubs:#{ENV["PATH"]}", "RUNNER_TEMP" => folder, "ID" => "7", "GITHUB_REPOSITORY" => "o/r" }
+      out, status = Open3.capture2e(environment, "bash", "-e", "-c", script, chdir: folder)
+      assert status.success?, "a listed artifact can still be a 404 for a moment: #{out}"
+    end
   end
 end
