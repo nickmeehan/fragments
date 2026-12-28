@@ -155,6 +155,7 @@ public final class AppModel {
     }
 
     public func setKickoffFilter(_ text: String) {
+        guard text != kickoffFilter else { return }
         kickoffFilter = text
         kickoffSelection = 0
     }
