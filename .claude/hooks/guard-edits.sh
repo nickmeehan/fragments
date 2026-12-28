@@ -14,7 +14,7 @@ print("\n".join(p for p in parts if p))
 ' 2>/dev/null)
 [ -n "$added" ] || exit 0
 
-if echo "$added" | grep -qE 'XCTSkip|swift-format-ignore|@Test\([^)]*\.disabled|\.disabled\(["(]'; then
+if grep -qE 'XCTSkip|swift-format-ignore|@Test\([^)]*\.disabled|\.disabled\(["(]' <<< "$added"; then
   echo "BLOCKED (hard guardrail): this edit skips or disables a test or a lint. Fix the cause instead (fix-ci skill). If you believe this is a legitimate exception, stop and ask the user." >&2
   exit 2
 fi

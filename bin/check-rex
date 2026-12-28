@@ -31,6 +31,7 @@ run_as_app() {
       'export PATH="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; "$0" "$1"' \
       "$program" "$verb"
 }
+says() { grep -q "${@:1:$#-1}" <<< "${@: -1}"; }
 fail() { echo "✗ $1" >&2; exit 1; }
 sessions() { rex session ls | grep -c -e "$label" -e "$token" || true; }
 field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
@@ -40,18 +41,18 @@ rexid=$(echo "$started" | field id)
 [ -n "$rexid" ] || fail "start didn't print a session: $started"
 case $started in *'"resume"'*) fail "start kept something of Claude's: $started" ;; esac
 echo "✓ start returned Rex session $rexid ($label), and nothing else of the session"
-rex skill status --json | grep -Eq '"session_naming": *true' || fail "Rex doesn't say agents name their sessions"
+says -E '"session_naming": *true' "$(rex skill status --json)" || fail "Rex doesn't say agents name their sessions"
 echo "✓ Rex says agents name their sessions"
 
 transcript=""
 for _ in $(seq 90); do
   transcript=$(grep -rlF -e "exactly $token and" ~/.claude/projects --include='*.jsonl' 2> /dev/null | head -1)
-  [ -n "$transcript" ] && grep '"type":"assistant"' "$transcript" | grep -q "$token" && break
+  [ -n "$transcript" ] && says "$token" "$(grep '"type":"assistant"' "$transcript")" && break
   sleep 1
 done
 [ -n "$transcript" ] || fail "Claude kept no conversation with the prompt (a trust or onboarding prompt in the session?)"
-grep '"type":"assistant"' "$transcript" | grep -q "$token" || fail "Claude didn't answer within 90s: rex capture -s $label"
-grep '"type":"user"' "$transcript" | grep -qF -e "--check it's \\\"quoted\\\" \$HOME" || fail "the prompt arrived changed"
+says "$token" "$(grep '"type":"assistant"' "$transcript")" || fail "Claude didn't answer within 90s: rex capture -s $label"
+says -F -e "--check it's \\\"quoted\\\" \$HOME" "$(grep '"type":"user"' "$transcript")" || fail "the prompt arrived changed"
 echo "✓ Claude got the prompt as typed and answered"
 
 run_as_app watch "$rexid" > "$watched" 2>&1 &
@@ -66,17 +67,17 @@ echo "✓ attach showed the live session and handed it back"
 
 dashed_title="-check $token"
 run_as_app retitle "$rexid" "$dashed_title" > /dev/null || fail "retitle failed"
-rex session inspect --json -- "$rexid" | grep -qF "\"label\": \"$dashed_title\"" || fail "retitle didn't rename the session"
+says -F "\"label\": \"$dashed_title\"" "$(rex session inspect --json -- "$rexid")" || fail "retitle didn't rename the session"
 run_as_app attach "$rexid" "$dashed_title" > /dev/null || fail "attach to the renamed session failed"
 [ "$(sessions)" = 1 ] || fail "attach to a renamed session started another"
 echo "✓ retitle named the session after the title, and attach still found it"
 
 renamed="Renamed $token"
 rex session rename -- "$rexid" "$renamed" > /dev/null
-run_as_app titles "$rexid" "$dashed_title" | grep -qF "\"$id\":\"$renamed\"" || fail "titles didn't read back Rex's name"
+says -F "\"$id\":\"$renamed\"" "$(run_as_app titles "$rexid" "$dashed_title")" || fail "titles didn't read back Rex's name"
 run_as_app retitle "$rexid" > /dev/null || fail "clearing the title failed"
 rex session inspect --json -- "$label" > /dev/null || fail "clearing the title didn't name the session $label again"
-run_as_app titles "$rexid" | grep -qF "\"$id\":null" || fail "titles didn't read $label as no title"
+says -F "\"$id\":null" "$(run_as_app titles "$rexid")" || fail "titles didn't read $label as no title"
 echo "✓ a name changed in Rex comes back as the title, and $label as none"
 
 rex session kill "$label" > /dev/null
@@ -86,10 +87,10 @@ pkill -f "$program watch" || true
 echo "✓ watch heard the session go: $(tail -1 "$watched")"
 reopened=$(run_as_app attach "$rexid") || fail "attach after the session was gone failed: $reopened"
 rexid=$(echo "$reopened" | field id)
-rex session inspect --json -- "$label" | grep -qF "\"session_id\": \"$rexid\"" ||
+says -F "\"session_id\": \"$rexid\"" "$(rex session inspect --json -- "$label")" ||
   fail "attach didn't hand back the session it started again: $reopened"
-for _ in $(seq 30); do rex capture -s "$label" | grep -q "$token" && break; sleep 1; done
-rex capture -s "$label" | grep -q "$token" || fail "the session started again doesn't show the thought"
+for _ in $(seq 30); do says "$token" "$(rex capture -s "$label")" && break; sleep 1; done
+says "$token" "$(rex capture -s "$label")" || fail "the session started again doesn't show the thought"
 echo "✓ attach started the thought again once the session was gone, and handed back the new one"
 
 run_as_app end "$rexid" > /dev/null || fail "end failed"
