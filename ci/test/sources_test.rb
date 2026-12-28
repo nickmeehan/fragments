@@ -44,6 +44,25 @@ class SourcesTest < Minitest::Test
     assert_includes read("bin/check-rex"), path_line
   end
 
+  def test_the_tour_draws_nothing_until_the_app_is_at_rest_and_says_so_if_it_never_is
+    tour = read("Fragments/Snapshot.swift")
+    unsettled = read("Fragments/ActionHost.swift").scan(/^    var (is\w+ing): Bool\b/).flatten
+    refute_empty unsettled
+    before_pictures = tour[/func run\(\) async throws \{\n        guard ProcessInfo.*?saveProfile\("launch"\)/m]
+    settled = "#{before_pictures}\n#{tour[/func actionsSettled\(\).*?^    \}/m]}"
+    unsettled.each do |flag|
+      assert_match(/for _ in [^\n]* where ActionHost\.shared\.#{flag}\b/, settled, "wait for #{flag} before a picture")
+      assert_match(/guard !ActionHost\.shared\.#{flag} else \{\s*throw\b/, settled, "a wait that runs out stops the tour")
+    end
+  end
+
+  def test_the_tour_lets_a_scroll_bar_fade_before_it_draws_a_list_that_scrolls
+    scrolling = app_sources_matching(/picture\("[\w-]+-long"[^\n]*\)/)
+    refute_empty scrolling, "name a picture of a list that scrolls …-long"
+    assert_empty scrolling.reject { |picture| picture.match?(/after: \.seconds\([2-9]\)/) },
+                 "a scroll bar stays about a second after the list moves, then fades: draw once it's gone"
+  end
+
   def test_what_every_action_imports_builds_alone_on_foundation
     assert_match(/\.target\(name: "FragmentsAction"\)/, read("FragmentsCore/Package.swift"),
                  "FragmentsAction is a target with no dependencies")

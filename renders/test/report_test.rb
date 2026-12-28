@@ -35,6 +35,17 @@ class ReportTest < Minitest::Test
     folder
   end
 
+  def test_a_picture_with_nothing_drawn_in_it_fails_the_run
+    in_folder do |root|
+      folder = renders(root, pictures: ["launch", "panel", "panel-empty"])
+      png("#{folder}/head/panel.png", color: [0, 0, 0, 0])
+      png("#{folder}/head/panel-empty.png", color: [0, 0, 0, 0], dots: { [3, 2] => [0, 0, 0, 1] })
+      report = Renders::Report.new(folder, root: root)
+      refute report.complete?
+      assert_equal "Nothing is drawn in panel: it was imaged before the window drew.", report.error
+    end
+  end
+
   def test_a_complete_run_names_every_screen_under_its_answer
     in_folder do |root|
       folder = renders(root, pictures: ["launch", "panel", "panel-empty"])
