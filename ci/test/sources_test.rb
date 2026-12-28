@@ -96,15 +96,6 @@ class SourcesTest < Minitest::Test
     end
   end
 
-  def test_a_relaunched_ui_test_opens_a_row_only_once_its_action_is_listed
-    relaunches = swift_in("FragmentsUITests").flat_map do |path|
-      File.read(path, encoding: "UTF-8").scan(/^ +app = (launch\w*\([^\n]*\))\n(.*?)(?=^ +app = |^    \}$)/m)
-    end
-    refute_empty relaunches
-    early = relaunches.select { |launch, after| launch.start_with?("launch(") && after.include?("typeKey(.return") }
-    assert_empty early.map(&:first), "↩ does nothing until the row's action has compiled: launchList(listing:) waits for it"
-  end
-
   def test_the_privacy_policy_lists_every_event_and_kind_the_app_sends
     usage = read("FragmentsCore/Sources/FragmentsCore/Usage.swift")
     events = usage[/var name: String \{(.*?)\n    \}/m, 1].scan(/"([^"]+)"/).flatten

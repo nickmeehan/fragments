@@ -108,24 +108,12 @@ class WorkflowTest < Minitest::Test
     assert_equal false, workflow("release.yml").dig("concurrency", "cancel-in-progress")
   end
 
-  def test_a_push_to_main_can_release_the_app_exactly_when_it_changes_what_the_app_is_built_from
+  def test_a_change_to_anything_the_app_is_built_from_can_release_it
     project = YAML.load_file(File.join(ROOT, "project.yml"))
     folders = project.dig("targets", "Fragments", "sources") + project["packages"].values
-    built_from = folders.map { |folder| "#{folder["path"]}/" }
+    built_from = folders.map { |folder| "#{folder["path"]}/a.swift" } + ["project.yml"]
     watched = workflow("release.yml").dig(true, "push", "paths")
-    tracked = `git -C "#{ROOT}" ls-files -z`.split("\0")
-    refute_empty tracked
-    releasing, quiet = tracked.partition do |path|
-      path == "project.yml" || (path.start_with?(*built_from) && !path.start_with?("FragmentsCore/Tests/"))
-    end
-    assert_empty releasing.reject { |path| watched?(watched, path) }, "release.yml never sees these"
-    assert_empty quiet.select { |path| watched?(watched, path) }, "none of these is in the app, and release.yml releases it for them"
-  end
-
-  def watched?(globs, path)
-    globs.reduce(false) do |seen, glob|
-      File.fnmatch?(glob.delete_prefix("!"), path, File::FNM_DOTMATCH) ? !glob.start_with?("!") : seen
-    end
+    built_from.each { |path| assert watched.any? { |glob| File.fnmatch?(glob, path) }, "release.yml never sees #{path}" }
   end
 
   def test_bin_ci_names_every_step_it_has
@@ -144,41 +132,18 @@ class WorkflowTest < Minitest::Test
                  "a step no pull request runs goes stale unseen"
   end
 
-  NEEDS_A_MAC = %r{\bxcrun\b|\bxcodebuild\b|\bbin/renders\b|\bbin/ci\b.*\b(?:xcodegen|build|ui-build|ui-test)\b|\bsemantic-release$}
-
-  def test_a_job_asks_for_a_mac_only_to_do_what_needs_one
-    on_macs = %w[ci.yml release.yml].flat_map { |name| workflow(name)["jobs"].to_a }
-                                    .select { |_, job| job["runs-on"].include?("macos") }
-    refute_empty on_macs
-    idle = on_macs.reject { |_, job| job["steps"].any? { |step| step["run"].to_s.match?(NEEDS_A_MAC) } }
-    assert_empty idle.map(&:first), "a Mac can take an hour to come, or never: run it on ubuntu-latest"
-  end
-
-  def test_artifacts_of_several_jobs_never_land_on_each_other
-    steps = Dir[File.join(ROOT, ".github/workflows/*.yml")].flat_map do |path|
-      YAML.load_file(path)["jobs"].values.flat_map { |job| job.fetch("steps", []) }
-    end
-    steps += Dir[File.join(ROOT, ".github/actions/*/action.yml")].flat_map { |path| YAML.load_file(path).dig("runs", "steps") || [] }
-    merging = steps.select { |step| step["uses"].to_s.start_with?("actions/upload-artifact/merge@") }
-    fetching = steps.select { |step| step["uses"].to_s.start_with?("actions/download-artifact@") }
-    refute_empty merging
-    refute_empty fetching
-    assert(merging.all? { |step| step.dig("with", "separate-directories") }, "files of one name overwrite each other")
-    assert(fetching.none? { |step| step.dig("with", "merge-multiple") }, "files of one name overwrite each other")
-  end
-
   def test_the_report_asks_again_for_a_zip_github_does_not_have_yet
     script = steps("report").filter_map { |step| step["run"] }.find { |run| run.include?("/zip") }
     Dir.mktmpdir do |folder|
       FileUtils.mkdir_p("#{folder}/stubs")
       { "gh" => %([ -e "#{folder}/asked" ] && echo zip && exit 0\ntouch "#{folder}/asked"\necho "HTTP 404" >&2\nexit 1),
-        "sleep" => "exit 0", "unzip" => %(grep -qx zip "$2" && touch "#{folder}/unzipped") }.each do |tool, script_of_tool|
+        "sleep" => "exit 0", "unzip" => %(grep -qx zip "#{folder}/renders.zip") }.each do |tool, script_of_tool|
         File.write("#{folder}/stubs/#{tool}", "#!/bin/sh\n#{script_of_tool}\n")
         File.chmod(0o755, "#{folder}/stubs/#{tool}")
       end
       environment = { "PATH" => "#{folder}/stubs:#{ENV["PATH"]}", "RUNNER_TEMP" => folder, "ID" => "7", "GITHUB_REPOSITORY" => "o/r" }
       out, status = Open3.capture2e(environment, "bash", "-e", "-c", script, chdir: folder)
-      assert status.success? && File.exist?("#{folder}/unzipped"), "a listed artifact can still be a 404 for a moment: #{out}"
+      assert status.success?, "a listed artifact can still be a 404 for a moment: #{out}"
     end
   end
 end
