@@ -2,7 +2,7 @@
 set -uo pipefail
 input=$(cat)
 hooks_dir="$(cd "$(dirname "$0")" && pwd)"
-file=$(echo "$input" | python3 -I "$hooks_dir/json-field.py" tool_input.file_path)
+file=$(echo "$input" | python3 -I "$hooks_dir/json_field.py" tool_input.file_path)
 case "$file" in
   *.swift ) ;;
   * ) exit 0 ;;

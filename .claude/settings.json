@@ -13,14 +13,14 @@
       "Edit(/AGENTS.md)",
       "Edit(/CLAUDE.md)",
       "Edit(/.claude/settings.json)",
-      "Edit(/.claude/hooks/**)"
+      "Edit(/.agents/hooks/**)"
     ]
   },
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh", "timeout": 600 }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.agents/hooks/hook_setup_project.sh", "timeout": 600 }
         ]
       }
     ],
@@ -28,7 +28,7 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.sh" }
+          { "type": "command", "command": "$CLAUDE_PROJECT_DIR/.agents/hooks/hook_format_file.sh" }
         ]
       }
     ]
