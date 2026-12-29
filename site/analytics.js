@@ -1,6 +1,5 @@
 (function () {
-  var key = "__POSTHOG_API_KEY__";
-  if (key.indexOf("phc_") !== 0) return;
+  if (location.hostname !== "fragments.run") return;
   !(function (t, e) {
     var o, n, p, r;
     e.__SV ||
@@ -44,7 +43,7 @@
       }),
       (e.__SV = 1));
   })(document, window.posthog || []);
-  posthog.init(key, {
+  posthog.init("phc_uWhH3YWMkEWJtd7wK8z2vSWBf5dJa5YK4whFeAKPzy5w", {
     api_host: "https://us.i.posthog.com",
     defaults: "2026-05-30",
     cookieless_mode: "always",
