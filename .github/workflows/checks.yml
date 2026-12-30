@@ -1,0 +1,35 @@
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - run: bin/ci format lint comments renders-tests ci-tests
+
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/setup
+      - id: kept
+        uses: ./.github/actions/kept-build
+        with:
+          name: core
+          path: FragmentsCore/.build
+          sources: ${{ hashFiles('FragmentsCore/**', 'bin/ci') }}
+      - run: bin/ci mtimes core
+      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.kept.outputs.path }}
+          key: ${{ steps.kept.outputs.key }}
