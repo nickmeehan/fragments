@@ -365,13 +365,12 @@ final class CaptureFlowTests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.staticTexts["Actions"].appears(within: 5))
         XCTAssertTrue(app.staticTexts["Echo"].appears(within: 90), "Echo should compile and be listed")
-        app.typeKey("j", modifierFlags: [])
-        app.typeKey("j", modifierFlags: [])
-        app.typeKey("j", modifierFlags: [])
+        for _ in ["Cowork", "Rex", "T3 Code", "Echo"] { app.typeKey("j", modifierFlags: []) }
+        let offBesideT3Code = app.staticTexts.matching(identifier: "off").element(boundBy: 1)
         app.typeKey(" ", modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["off"].appears(within: 3), "space should turn Echo off")
+        XCTAssertTrue(offBesideT3Code.appears(within: 3), "space should turn Echo off")
         app.typeKey(" ", modifierFlags: [])
-        XCTAssertTrue(app.staticTexts["off"].isGone(within: 3), "space again should turn it back on")
+        XCTAssertTrue(offBesideT3Code.isGone(within: 3), "space again should turn it back on")
 
         app.typeKey("r", modifierFlags: [])
         XCTAssertTrue(app.staticTexts["press a ⌘ chord…"].appears(within: 3))
