@@ -953,11 +953,12 @@ private func lengthPrefixed(_ id: String) -> String {
 
     @Test func everyStatusShowsAsOneState() throws {
         let working = Report(.working)
-        let idle = Report(.idle)
         let expected: [(status: String, report: Report?)] = [
             ("preparing", working), ("queued", working), ("starting", working), ("running", working),
             ("waiting", working), ("completed", Report(.done)), ("failed", Report(.needsYou, because: "failed")),
-            ("idle", idle), ("interrupted", idle), ("cancelled", idle), ("rolled_back", idle), ("something new", nil),
+            ("interrupted", Report(.idle, because: "interrupted")),
+            ("cancelled", Report(.idle, because: "cancelled")), ("idle", Report(.idle)),
+            ("rolled_back", Report(.idle)), ("something new", nil),
         ]
         let threads = expected.enumerated().map { index, thread in
             #"{"threadId": "mcp:\#(index)", "title": "a", "status": "\#(thread.status)", "waitingForInput": false}"#

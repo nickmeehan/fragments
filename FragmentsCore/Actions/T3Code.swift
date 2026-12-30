@@ -99,7 +99,8 @@ extension T3Code {
             case "preparing", "queued", "starting", "running", "waiting": return Report(.working)
             case "completed": return Report(.done)
             case "failed": return Report(.needsYou, because: "failed")
-            case "idle", "interrupted", "cancelled", "rolled_back": return Report(.idle)
+            case "interrupted", "cancelled": return Report(.idle, because: status)
+            case "idle", "rolled_back": return Report(.idle)
             default: return nil
             }
         }
