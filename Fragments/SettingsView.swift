@@ -9,7 +9,7 @@ struct SettingsView: View {
 
     private static let whatUsageShares: LocalizedStringKey = """
         Share how often you use Fragments and report any crashes. All events are listed in our \
-        [privacy policy](https://nickmeehan.github.io/fragments/privacy/) and you can confirm with the \
+        [privacy policy](https://fragments.run/privacy/) and you can confirm with the \
         [source code](https://github.com/nickmeehan/fragments/blob/main/FragmentsCore/Sources/FragmentsCore/Usage.swift).
         """
 
