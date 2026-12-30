@@ -10,8 +10,8 @@ paths:
 `.github/workflows/ci.yml` is laid out so a run takes as long as its slowest piece. A new check keeps it that way:
 
 - It is a job of its own, beside the others, so it answers as soon as it can: a quick check never waits on a slow one
-  (`lint` beside `core`). If it needs the app the UI tests drive, it `needs` `build` and picks the app up
-  (`.github/actions/pick-up`). A build no other job needs, its own job makes, as `renders` does: a hand-over costs a
+  (`lint` beside `core`, in `checks.yml`). If it needs the app the UI tests drive, it `needs` `build` and picks the app
+  up (`.github/actions/pick-up`). A build no other job needs, its own job makes, as `renders` does: a hand-over costs a
   job's start. Either build starts from main's (`.github/actions/kept-build`) and rebuilds only what changed.
 - What it does is a step of `bin/ci` or a stage of a script, so it runs the same on a Mac. The workflow only says
   which job runs which.
