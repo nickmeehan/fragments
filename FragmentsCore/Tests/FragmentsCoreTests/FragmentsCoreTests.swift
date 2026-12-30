@@ -619,6 +619,33 @@ private func temporaryStore() -> FragmentStore {
         #expect(model.reports.isEmpty)
     }
 
+    @Test func aWorkingFragmentIsKeptUntilItsActionReportsSomethingElse() throws {
+        let model = makeReportingModel()
+        for (reported, trashes) in [
+            (Report(.working), false), (Report(.needsYou), true), (Report(.done), true), (Report(.idle), true),
+            (nil, true),
+        ] {
+            let fragment = Fragment(id: "20260101-000001-0000", text: "a", action: "chore", session: Session(id: "1"))
+            try model.store.save(fragment)
+            model.adoptStates([fragment.id: reported])
+            model.showList()
+            #expect(model.selectedIsWorking == !trashes)
+            _ = model.handle(.command(AppModel.trashChord))
+            #expect(try model.store.all().isEmpty == trashes, "\(String(describing: reported))")
+        }
+    }
+
+    @Test func aFragmentWhoseActionIsGoneCanBeTrashedWhateverItLastReported() throws {
+        let model = makeReportingModel()
+        let fragment = Fragment(id: "20260101-000001-0000", text: "a", action: "chore", session: Session(id: "1"))
+        try model.store.save(fragment)
+        model.adoptStates([fragment.id: Report(.working)])
+        model.actions = []
+        model.showList()
+        _ = model.handle(.command(AppModel.trashChord))
+        #expect(try model.store.all().isEmpty)
+    }
+
     @Test func titlesFromTheActionAreSavedUnlessYouRetitledSince() throws {
         let model = makeFullModel()
         let ids = ["20260101-000001-0000", "20260101-000002-0000", "20260101-000003-0000", "20260101-000004-0000"]

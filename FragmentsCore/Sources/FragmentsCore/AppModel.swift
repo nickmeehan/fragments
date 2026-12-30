@@ -115,6 +115,12 @@ public final class AppModel {
         actions.first { $0.id == id && $0.isDictation == dictation }
     }
 
+    public var selectedIsWorking: Bool {
+        guard shown.indices.contains(selection) else { return false }
+        let fragment = shown[selection]
+        return action(fragment.action)?.reporting != nil && reports[fragment.id]?.state == .working
+    }
+
     public var dictationTool: ActionInfo? {
         actions.first { $0.isDictation && $0.on }
     }
@@ -402,7 +408,7 @@ public final class AppModel {
     }
 
     private func trashSelected() -> Command {
-        guard shown.indices.contains(selection) else { return .handled }
+        guard shown.indices.contains(selection), !selectedIsWorking else { return .handled }
         let fragment = shown[selection]
         let trashed = (try? store.trash(fragment)) != nil
         reload()

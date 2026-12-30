@@ -4,7 +4,7 @@ import Foundation
 /// it on the fragment's row: `because`, and a mark when it needs you.
 public struct Report: Codable, Equatable, Sendable {
     public enum State: String, Codable, Sendable {
-        /// Busy on its own; nothing for you yet.
+        /// Busy on its own; nothing for you yet. ⌘D won't trash the fragment until this changes.
         case working
         /// Waiting on you: a question, a permission, a failure, something due.
         case needsYou
