@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=${1:-latest}
+echo "Drives a real T3 Code server ($version) that keeps its data in a temporary folder, with harmless prompts to Haiku."
+echo "Needs Node, jq, and Claude Code signed in. It never touches your own T3 Code, and opens no app."
+swift build --package-path FragmentsCore --product T3Code -q
+program=$(swift build --package-path FragmentsCore --product T3Code --show-bin-path)/T3Code
+work=$(cd "$(mktemp -d)" && pwd -P)
+export T3CODE_HOME=$work/home FRAGMENTS_T3=$work/t3 FRAGMENTS_OPEN=$work/open
+project="$work/it's a project"
+mkdir -p "$project"
+server=""
+trap '[ -z "$server" ] || { kill "$server"; wait "$server"; } 2> /dev/null; rm -rf "$work"' EXIT
+npm install --silent --prefix "$work/npm" "t3@$version"
+echo "exec '$work/npm/node_modules/.bin/t3' \"\$@\"" > "$FRAGMENTS_T3"
+echo "printf '%s\n' \"\$*\" >> '$work/opened'" > "$FRAGMENTS_OPEN"
+
+fail() { echo "✗ $1" >&2; exit 1; }
+t3() { sh "$FRAGMENTS_T3" "$@"; }
+fragment() {
+  jq -nc --arg id "$1" --arg text "$2" --arg session "${3:-}" --arg folder "$project" \
+    '{id: $id, created: "2026-01-01T00:00:00Z", text: $text, action: "t3code"}
+      + if $session == "" then {} else {session: {id: $session, folder: $folder}} end'
+}
+settings=$(jq -nc --arg folder "$project" '{folder: $folder, model: "claudeAgent/claude-haiku-5-5"}')
+run_as_app() { jq -c --argjson settings "$settings" '{fragment: ., settings: $settings}' <<< "$2" | "$program" "$1"; }
+ask_as_app() { jq -c --argjson settings "$settings" '{fragments: [.], settings: $settings}' <<< "$2" | "$program" "$1"; }
+state_of() { ask_as_app states "$1" | jq -r '.states[].state'; }
+wait_for() {
+  for _ in $(seq 60); do [ "$(state_of "$2")" = "$1" ] && return; sleep 0.5; done
+  fail "never said $1: $(ask_as_app states "$2")"
+}
+
+if run_as_app start "$(fragment none hi)" 2> "$work/errors"; then fail "start worked with no server"; fi
+grep -q "Start T3 Code" "$work/errors" || fail "a closed T3 Code wasn't named: $(cat "$work/errors")"
+echo "✓ with T3 Code closed, start says to start it"
+
+port=$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
+sh "$FRAGMENTS_T3" serve --host 127.0.0.1 --port "$port" --no-browser "$work" > "$work/server.log" 2>&1 &
+server=$!
+for _ in $(seq 60); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.5; done
+
+prompt='--check it'"'"'s "quoted" $HOME: reply with exactly kiwi'
+said=$(run_as_app start "$(fragment said "$prompt")" | jq -r .session.id)
+asked=$(run_as_app start "$(fragment asked "Use the AskUserQuestion tool to ask me red or blue. Do nothing else.")" | jq -r .session.id)
+busy=$(run_as_app start "$(fragment busy "Run the shell command 'sleep 45' in the foreground, then reply with exactly pear")" | jq -r .session.id)
+case $said in t3code://threads/*/*) ;; *) fail "start didn't return the thread's link: $said" ;; esac
+echo "✓ start added the project and returned $said"
+
+wait_for done "$(fragment said "$prompt" "$said")"
+thread=$(basename "$said" | sed 's/%3A/:/')
+t3 thread show --json "$thread" > "$work/shown"
+jq -e --arg prompt "$prompt" '.messages[0].text == $prompt and (.messages[-1].text | contains("kiwi"))' "$work/shown" > /dev/null ||
+  fail "the prompt arrived changed, or got no answer: $(cat "$work/shown")"
+echo "✓ the prompt arrived as typed, was answered, and reads as done"
+wait_for needsYou "$(fragment asked "Use the AskUserQuestion tool" "$asked")"
+wait_for working "$(fragment busy "Run the shell command" "$busy")"
+echo "✓ a question reads as needing you, and a running agent as working"
+
+title=$(ask_as_app titles "$(fragment said "$prompt" "$said")" | jq -r '.titles.said')
+[ "$title" != null ] || fail "the title T3 Code made didn't come back"
+echo "✓ T3 Code's title came back: $title"
+
+run_as_app attach "$(fragment said "$prompt" "$said")" | jq -e --arg id "$said" '.session.id == $id' > /dev/null || fail "attach changed the session"
+[ "$(cat "$work/opened")" = "-g $said" ] || fail "attach opened $(cat "$work/opened")"
+gone=${said%/*}/mcp%3A00000000-0000-0000-0000-000000000000
+again=$(run_as_app attach "$(fragment gone "Reply with exactly fig" "$gone")" | jq -r .session.id)
+[ "$again" != "$gone" ] && [ "$(tail -1 "$work/opened")" = "-g $again" ] || fail "attach didn't start the lost thread again: $again"
+echo "✓ attach opened the thread, and started a lost one again"
+
+run_as_app end "$(fragment said "$prompt" "$said")" || fail "end failed"
+t3 thread show --json "$thread" | jq -e .thread.settled > /dev/null || fail "end didn't settle the thread"
+if run_as_app end "$(fragment busy "Run the shell command" "$busy")" 2> "$work/errors"; then fail "end hid that the agent still runs"; fi
+grep -q "still running" "$work/errors" || fail "end didn't say the agent still runs: $(cat "$work/errors")"
+echo "✓ end settled the thread, and said when an agent was still running"
