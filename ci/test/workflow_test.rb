@@ -69,7 +69,16 @@ class WorkflowTest < Minitest::Test
 
   def test_the_checks_main_requires_never_wait_for_a_mac
     %w[lint core].each do |job|
-      refute_includes ci.dig("jobs", job, "runs-on"), "macos", "#{job}: main requires it, and a Mac can take an hour to come"
+      refute_includes workflow("checks.yml").dig("jobs", job, "runs-on"), "macos",
+                      "#{job}: main requires it, and a Mac can take an hour to come"
+    end
+  end
+
+  def test_a_change_to_only_the_site_skips_the_macs_but_not_the_checks_main_requires
+    %w[pull_request push].each do |event|
+      assert_equal ["site/**"], ci.dig(true, event, "paths-ignore"), event
+      filters = (workflow("checks.yml").dig(true, event) || {}).keys.grep(/paths/)
+      assert_empty filters, "checks.yml: main requires its checks, and a PR that skips them can never merge"
     end
   end
 

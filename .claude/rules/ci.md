@@ -17,6 +17,9 @@ paths:
   which job runs which.
 - What comes out the same from one run to the next is kept under a name made from everything it was made from
   (`.github/actions/base-pictures` is the pattern), and its user must still be right when the kept copy is old.
+- A change to nothing but `site/` skips `ci.yml`, on a PR and on main: the app is the same, so no Mac is asked for.
+  `lint` and `core` are in `checks.yml`, which every change runs: a check main requires can't be in a workflow that
+  gets skipped, as the PR would wait on it forever.
 - `lint` and `core` run on Linux (`ubuntu-24.04`), as an agent's box does, so a change made on a Mac can't break
   `bin/ci` there. They are the checks main requires, and they never wait for a Mac. The core tests meet Apple's
   Foundation in `bin/ci` on a Mac, which the pre-push hook runs, and the app's builds compile Core against its SDK.

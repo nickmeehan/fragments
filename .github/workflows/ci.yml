@@ -1,41 +1,16 @@
 name: ci
 on:
   pull_request:
+    paths-ignore: [site/**]
   push:
     branches: [main]
+    paths-ignore: [site/**]
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   UI_MACS: 4
 jobs:
-  lint:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: bin/setup
-      - run: bin/ci format lint comments renders-tests ci-tests
-
-  core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - run: bin/setup
-      - id: kept
-        uses: ./.github/actions/kept-build
-        with:
-          name: core
-          path: FragmentsCore/.build
-          sources: ${{ hashFiles('FragmentsCore/**', 'bin/ci') }}
-      - run: bin/ci mtimes core
-      - if: ${{ github.event_name == 'push' && steps.kept.outputs.kept != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.kept.outputs.path }}
-          key: ${{ steps.kept.outputs.key }}
-
   build:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -175,7 +150,7 @@ jobs:
         run: nohup xcrun actool --version > /dev/null 2>&1 &
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - id: actions
         uses: ./.github/actions/compiled-actions
       - id: kept
@@ -203,8 +178,9 @@ jobs:
         with:
           path: ~/Library/Caches/Fragments
           key: ${{ steps.actions.outputs.key }}
-      - id: commit
-        run: echo "base=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      - name: Find the base's last commit that drew pictures, as one that changed only the site drew none
+        id: commit
+        run: echo "base=$(git log -1 --format=%H HEAD^1 -- . ':!site')" >> "$GITHUB_OUTPUT"
       - name: Fetch the base's pictures
         id: base
         uses: ./.github/actions/base-pictures
@@ -364,7 +340,7 @@ jobs:
           gh pr-artifact publish "$PR" --name renders --body-file report.md --commit "$PICTURED_COMMIT"
 
   again:
-    needs: [lint, core, build, ui-tests, renders]
+    needs: [build, ui-tests, renders]
     if: >-
       ${{ !cancelled() && github.run_attempt < 4 && !github.event.pull_request.head.repo.fork
       && contains(needs.*.result, 'abandoned') && !contains(needs.*.result, 'failure') }}
