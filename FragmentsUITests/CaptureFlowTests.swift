@@ -14,6 +14,7 @@ final class CaptureFlowTests: XCTestCase {
         app.launchEnvironment["FRAGMENTS_NO_DICTATION"] = "1"
         app.launchEnvironment["FRAGMENTS_CHOICES_IN_MEMORY"] = "1"
         app.launchEnvironment["FRAGMENTS_REX"] = folder.appending(path: "rex").path
+        app.launchEnvironment["FRAGMENTS_T3"] = folder.appending(path: "t3").path
         app.launchEnvironment["FRAGMENTS_OPEN"] = folder.appending(path: "open").path
         app.launchArguments = arguments + defaults.flatMap { ["-\($0.key)", $0.value] }
         app.launch()

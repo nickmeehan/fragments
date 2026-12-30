@@ -7,17 +7,16 @@ echo "Needs Node, jq, and Claude Code signed in. It never touches your own T3 Co
 swift build --package-path FragmentsCore --product T3Code -q
 program=$(swift build --package-path FragmentsCore --product T3Code --show-bin-path)/T3Code
 work=$(cd "$(mktemp -d)" && pwd -P)
-export T3CODE_HOME=$work/home FRAGMENTS_T3=$work/t3 FRAGMENTS_OPEN=$work/open
+export T3CODE_HOME=$work/home PATH="$work/bin:$PATH" FRAGMENTS_OPEN=$work/open
 project="$work/it's a project"
-mkdir -p "$project"
+mkdir -p "$project" "$work/bin"
 server=""
 trap '[ -z "$server" ] || { kill "$server"; wait "$server"; } 2> /dev/null; rm -rf "$work"' EXIT
 npm install --silent --prefix "$work/npm" "t3@$version"
-echo "exec '$work/npm/node_modules/.bin/t3' \"\$@\"" > "$FRAGMENTS_T3"
+ln -s ../npm/node_modules/.bin/t3 "$work/bin/t3"
 echo "printf '%s\n' \"\$*\" >> '$work/opened'" > "$FRAGMENTS_OPEN"
 
 fail() { echo "✗ $1" >&2; exit 1; }
-t3() { sh "$FRAGMENTS_T3" "$@"; }
 fragment() {
   jq -nc --arg id "$1" --arg text "$2" --arg session "${3:-}" --arg folder "$project" \
     '{id: $id, created: "2026-01-01T00:00:00Z", text: $text, action: "t3code"}
@@ -32,12 +31,12 @@ wait_for() {
   fail "never said $1: $(ask_as_app states "$2")"
 }
 
-if run_as_app start "$(fragment none hi)" 2> "$work/errors"; then fail "start worked with no server"; fi
+if T3CODE_HOME=$work/closed run_as_app start "$(fragment none hi)" 2> "$work/errors"; then fail "start worked with no server"; fi
 grep -q "Start T3 Code" "$work/errors" || fail "a closed T3 Code wasn't named: $(cat "$work/errors")"
 echo "✓ with T3 Code closed, start says to start it"
 
 port=$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })')
-sh "$FRAGMENTS_T3" serve --host 127.0.0.1 --port "$port" --no-browser "$work" > "$work/server.log" 2>&1 &
+t3 serve --host 127.0.0.1 --port "$port" --no-browser "$work" > "$work/server.log" 2>&1 &
 server=$!
 for _ in $(seq 60); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.5; done
 
@@ -73,4 +72,5 @@ run_as_app end "$(fragment said "$prompt" "$said")" || fail "end failed"
 t3 thread show --json "$thread" | jq -e .thread.settled > /dev/null || fail "end didn't settle the thread"
 if run_as_app end "$(fragment busy "Run the shell command" "$busy")" 2> "$work/errors"; then fail "end hid that the agent still runs"; fi
 grep -q "still running" "$work/errors" || fail "end didn't say the agent still runs: $(cat "$work/errors")"
-echo "✓ end settled the thread, and said when an agent was still running"
+run_as_app end "$(fragment gone "Reply with exactly fig" "$gone")" || fail "end complained about a thread that's gone"
+echo "✓ end settled the thread, let a lost one go, and said when an agent was still running"

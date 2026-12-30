@@ -8,8 +8,7 @@ let package = Package(
     targets: [
         .target(name: "FragmentsAction"),
         .target(name: "FragmentsCore", dependencies: ["FragmentsAction"]),
-        .executableTarget(
-            name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
+        .executableTarget(name: "Cowork", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Cowork.swift"]),
         .executableTarget(name: "Rex", dependencies: ["FragmentsAction"], path: "Actions", sources: ["Rex.swift"]),
         .executableTarget(
             name: "T3Code", dependencies: ["FragmentsAction"], path: "Actions", sources: ["T3Code.swift"]),

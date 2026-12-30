@@ -944,7 +944,8 @@ private func lengthPrefixed(_ id: String) -> String {
         let session = Session(id: link)
         try t3().end(sample, in: session)
         #expect(log == "thread settle -- mcp:one\n")
-        try t3(["settle-fails": "Thread mcp:one is no longer available."]).end(sample, in: session)
+        try t3(["settle-fails": "The thread was not found. Thread ids belong to one environment"]).end(
+            sample, in: session)
         let running = try t3(["settle-fails": "Thread mcp:one is still running. Stop it before settling."])
         let error = #expect(throws: T3Code.Problem.self) { try running.end(sample, in: session) }
         #expect(error?.description.contains("still running") == true)
@@ -957,11 +958,10 @@ private func lengthPrefixed(_ id: String) -> String {
              {"threadId": "mcp:3", "title": "c", "status": "completed"},
              {"threadId": "mcp:4", "title": "d", "status": "failed"},
              {"threadId": "mcp:5", "title": "e", "status": "interrupted"},
-             {"threadId": "mcp:6", "title": "f", "status": "completed", "pendingBackgroundTasks": [{"kind": "subagent"}]},
-             {"threadId": "mcp:7", "title": "g", "status": "completed", "pendingBackgroundTasks": [{"kind": "command"}]},
-             {"threadId": "mcp:8", "title": "h", "status": "something new"}]
+             {"threadId": "mcp:6", "title": "f", "status": "waiting"},
+             {"threadId": "mcp:7", "title": "g", "status": "something new"}]
             """
-        let fragments = (1...9).map { launched($0) }
+        let fragments = (1...8).map { launched($0) }
         let states = try t3(["threads": threads]).states(of: fragments)
         #expect(
             states == [
@@ -971,7 +971,6 @@ private func lengthPrefixed(_ id: String) -> String {
                 fragments[3].id: Report(.needsYou, because: "failed"),
                 fragments[4].id: Report(.idle),
                 fragments[5].id: Report(.working),
-                fragments[6].id: Report(.done),
             ])
         #expect(log == "thread list --json --project=\(folder.path)\n")
     }
@@ -987,12 +986,17 @@ private func lengthPrefixed(_ id: String) -> String {
             [{"threadId": "mcp:1", "title": "Stamp errand", "status": "running"},
              {"threadId": "mcp:2", "title": "buy stamps", "status": "running"},
              {"threadId": "mcp:3", "title": "buy a very…", "status": "running"},
-             {"threadId": "mcp:4", "title": "Renamed there", "status": "running"}]
+             {"threadId": "mcp:4", "title": "Renamed there", "status": "running"},
+             {"threadId": "mcp:5", "title": "Fix login bug", "status": "running"}]
             """
         let fragments = [
             launched(1), launched(2), launched(3, "buy a very long roll of stamps"), launched(4, title: "Mine"),
+            launched(5, "Fix login bug in the app"),
         ]
-        #expect(try t3(["threads": threads]).titles(of: fragments) == [fragments[0].id: "Stamp errand"])
+        #expect(
+            try t3(["threads": threads]).titles(of: fragments) == [
+                fragments[0].id: "Stamp errand", fragments[4].id: "Fix login bug",
+            ])
     }
 }
 
