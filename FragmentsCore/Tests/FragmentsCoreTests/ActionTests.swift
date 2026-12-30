@@ -951,28 +951,30 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(error?.description.contains("still running") == true)
     }
 
-    @Test func statesSayWhereEachThreadStandsInOneAskPerFolder() throws {
-        let threads = """
-            [{"threadId": "mcp:1", "title": "a", "status": "running", "waitingForInput": true},
-             {"threadId": "mcp:2", "title": "b", "status": "running", "waitingForInput": false},
-             {"threadId": "mcp:3", "title": "c", "status": "completed"},
-             {"threadId": "mcp:4", "title": "d", "status": "failed"},
-             {"threadId": "mcp:5", "title": "e", "status": "interrupted"},
-             {"threadId": "mcp:6", "title": "f", "status": "waiting"},
-             {"threadId": "mcp:7", "title": "g", "status": "something new"}]
-            """
-        let fragments = (1...8).map { launched($0) }
-        let states = try t3(["threads": threads]).states(of: fragments)
-        #expect(
-            states == [
-                fragments[0].id: Report(.needsYou, because: "waiting for your answer"),
-                fragments[1].id: Report(.working),
-                fragments[2].id: Report(.done),
-                fragments[3].id: Report(.needsYou, because: "failed"),
-                fragments[4].id: Report(.idle),
-                fragments[5].id: Report(.working),
-            ])
+    @Test func everyStatusShowsAsOneState() throws {
+        let working = Report(.working)
+        let idle = Report(.idle)
+        let expected: [(status: String, report: Report?)] = [
+            ("preparing", working), ("queued", working), ("starting", working), ("running", working),
+            ("waiting", working), ("completed", Report(.done)), ("failed", Report(.needsYou, because: "failed")),
+            ("idle", idle), ("interrupted", idle), ("cancelled", idle), ("rolled_back", idle), ("something new", nil),
+        ]
+        let threads = expected.enumerated().map { index, thread in
+            #"{"threadId": "mcp:\#(index)", "title": "a", "status": "\#(thread.status)", "waitingForInput": false}"#
+        }
+        let fragments = expected.indices.map { launched($0) }
+        let states = try t3(["threads": "[\(threads.joined(separator: ","))]"]).states(of: fragments)
+        for (fragment, thread) in zip(fragments, expected) {
+            #expect(states[fragment.id] == thread.report, "\(thread.status)")
+        }
         #expect(log == "thread list --json --project=\(folder.path)\n")
+    }
+
+    @Test func aQuestionNeedsYouAndAThreadNotListedSaysNothing() throws {
+        let asking = #"[{"threadId": "mcp:1", "title": "a", "status": "running", "waitingForInput": true}]"#
+        let fragments = [launched(1), launched(2)]
+        let states = try t3(["threads": asking]).states(of: fragments)
+        #expect(states == [fragments[0].id: Report(.needsYou, because: "waiting for your answer")])
     }
 
     @Test func aClosedT3CodeSaysNothingAboutItsThreads() throws {
