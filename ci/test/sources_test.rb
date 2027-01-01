@@ -90,9 +90,9 @@ class SourcesTest < Minitest::Test
     end
     assert_equal 1, launching.size, "launch the app where the other tests do, so it gets the same environment"
     setup = File.read(launching.first, encoding: "UTF-8")
-    %w[FRAGMENTS_DIR FRAGMENTS_NO_DICTATION FRAGMENTS_CHOICES_IN_MEMORY FRAGMENTS_REX FRAGMENTS_OPEN].each do |variable|
+    %w[FRAGMENTS_DIR FRAGMENTS_NO_DICTATION FRAGMENTS_CHOICES_IN_MEMORY FRAGMENTS_REX FRAGMENTS_T3 FRAGMENTS_OPEN].each do |variable|
       assert_includes setup, "launchEnvironment[\"#{variable}\"]",
-                      "without #{variable} a UI test reaches the user's fragments, preferences, dictation, Rex or apps"
+                      "without #{variable} a UI test reaches the user's fragments, preferences, dictation, Rex, T3 Code or apps"
     end
   end
 

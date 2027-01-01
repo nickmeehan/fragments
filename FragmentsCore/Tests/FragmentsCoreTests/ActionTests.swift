@@ -5,6 +5,7 @@ import Testing
 @testable import FragmentsAction
 @testable import FragmentsCore
 @testable import Rex
+@testable import T3Code
 @testable import WisprFlow
 
 private struct Remind: RunAction {
@@ -829,6 +830,176 @@ private func lengthPrefixed(_ id: String) -> String {
         #expect(calls.contains("block call -s session:b -b block:7 program_status"))
         #expect(calls.contains("block ls -s session:gone --json"))
         #expect(!calls.contains { $0.contains("conversation-old") })
+    }
+}
+
+@Suite struct T3CodeTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "t3-test-\(UUID())")
+    private var log: String { (try? String(contentsOf: folder.appending(path: "log"), encoding: .utf8)) ?? "" }
+    private let link = "t3code://threads/env-1/mcp%3Aone"
+
+    private func t3(settings: [String: String] = [:], _ answers: [String: String] = [:]) throws -> T3Code {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, answer) in answers {
+            try answer.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
+        }
+        let fake = folder.appending(path: "t3")
+        try """
+        cd '\(folder.path)'
+        printf '%s\\n' "$*" >> log
+        if [ -e "$2-fails" ]; then cat "$2-fails" >&2; exit 1; fi
+        if [ "$2 $7" = "show mcp:gone" ]; then echo "Thread $7 is no longer available." >&2; exit 1; fi
+        case "$2" in
+        start) echo '{"threadId": "mcp:one", "projectId": "p", "runId": null}' ;;
+        show) echo '{"thread": {"link": "https://app.t3.codes/threads/env-1/mcp%3Aone"}, "messages": []}' ;;
+        list) cat threads ;;
+        esac
+        """.write(to: fake, atomically: true, encoding: .utf8)
+        let opener = folder.appending(path: "open")
+        try "printf 'open %s\\n' \"$*\" >> '\(folder.path)/log'"
+            .write(to: opener, atomically: true, encoding: .utf8)
+        var t3 = T3Code()
+        t3.environment["FRAGMENTS_T3"] = fake.path
+        t3.environment["FRAGMENTS_OPEN"] = opener.path
+        Settings.fill(t3, from: ["folder": folder.path].merging(settings) { $1 })
+        return t3
+    }
+
+    private func launched(_ number: Int, _ text: String = "buy stamps", title: String? = nil) -> Fragment {
+        var fragment = sample
+        fragment.id = "20261111-090000-000\(number)"
+        fragment.text = text
+        fragment.title = title
+        fragment.session = Session(id: "t3code://threads/env-1/mcp%3A\(number)", folder: folder.path)
+        return fragment
+    }
+
+    @Test func t3CodeIsALaunchActionThatIsAskedWhereItsThreadsStand() {
+        let manifest = ActionProgram.manifest(of: T3Code.self, type: .launch)
+        #expect(manifest.name == "T3 Code")
+        #expect(manifest.chord == "cmd+control+return")
+        #expect(manifest.appBundleID == "com.t3tools.t3code")
+        #expect(manifest.startBringsAppForward == false)
+        #expect(manifest.reports == "asked")
+        #expect(manifest.settings.map(\.key) == ["folder", "model"])
+        #expect(manifest.settings[0].kind == .folder)
+        #expect(manifest.settings.allSatisfy { $0.optional })
+    }
+
+    @Test func startAddsTheFolderAndKeepsTheThreadsLink() throws {
+        var dashed = sample
+        dashed.text = "--fix it's $HOME"
+        let session = try t3().start(dashed)
+        #expect(session == Session(id: link, folder: folder.path))
+        #expect(
+            log == """
+                project add -- \(folder.path)
+                thread start --json --generate-title -- \(folder.path) --fix it's $HOME
+                thread show --json --messages 0 -- mcp:one
+
+                """)
+    }
+
+    @Test func startPassesTheTitleAndTheModel() throws {
+        var titled = sample
+        titled.title = "-Stamps"
+        try _ = t3(settings: ["model": "opencode/anthropic/claude"]).start(titled)
+        #expect(
+            log.contains(
+                "start --json --title=-Stamps --provider=opencode --model=anthropic/claude -- \(folder.path) buy stamps\n"
+            ))
+    }
+
+    @Test func startSaysWhatToFixInSettings() throws {
+        func problem(_ settings: [String: String], _ answers: [String: String] = [:]) throws -> String {
+            let t3 = try t3(settings: settings, answers)
+            let error = #expect(throws: T3Code.Problem.self) { try t3.start(sample) }
+            return error?.description ?? ""
+        }
+        #expect(try problem(["folder": ""]).hasPrefix("Choose a project folder"))
+        #expect(try problem(["folder": "/no/such/folder"]) == "There's no folder at /no/such/folder.")
+        #expect(try problem(["model": "opus"]).contains("claudeAgent/claude-opus-5-6"))
+        #expect(!log.contains("thread start"))
+        #expect(try problem([:], ["start-fails": "the project has no default model."]).contains("Set Model"))
+        #expect(try problem([:], ["start-fails": "No running T3 Code server"]) == "No running T3 Code server")
+    }
+
+    @Test func attachOpensTheThreadEvenWhileT3CodeIsClosed() throws {
+        let session = Session(id: link, folder: folder.path)
+        #expect(try t3().attach(sample, to: session) == session)
+        #expect(try t3(["show-fails": "No running T3 Code server"]).attach(sample, to: session) == session)
+        #expect(log.components(separatedBy: "open -g \(link)\n").count == 3)
+        #expect(!log.contains("thread start"))
+    }
+
+    @Test func attachStartsAThreadThatIsGoneAgainAndOpensTheNewOne() throws {
+        let gone = Session(id: "t3code://threads/env-1/mcp%3Agone", folder: folder.path)
+        #expect(try t3().attach(sample, to: gone) == Session(id: link, folder: folder.path))
+        #expect(log.contains("thread start --json --generate-title -- \(folder.path) buy stamps\n"))
+        #expect(log.hasSuffix("open -g \(link)\n"))
+        #expect(!log.contains("open -g \(gone.id)"))
+    }
+
+    @Test func endSettlesTheThreadAndSaysWhenItStillRuns() throws {
+        let session = Session(id: link)
+        try t3().end(sample, in: session)
+        #expect(log == "thread settle -- mcp:one\n")
+        try t3(["settle-fails": "The thread was not found. Thread ids belong to one environment"]).end(
+            sample, in: session)
+        let running = try t3(["settle-fails": "Thread mcp:one is still running. Stop it before settling."])
+        let error = #expect(throws: T3Code.Problem.self) { try running.end(sample, in: session) }
+        #expect(error?.description.contains("still running") == true)
+    }
+
+    @Test func everyStatusShowsAsOneState() throws {
+        let working = Report(.working)
+        let expected: [(status: String, report: Report?)] = [
+            ("preparing", working), ("queued", working), ("starting", working), ("running", working),
+            ("waiting", working), ("completed", Report(.done)), ("failed", Report(.needsYou, because: "failed")),
+            ("interrupted", Report(.idle, because: "interrupted")),
+            ("cancelled", Report(.idle, because: "cancelled")), ("idle", Report(.idle)),
+            ("rolled_back", Report(.idle)), ("something new", nil),
+        ]
+        let threads = expected.enumerated().map { index, thread in
+            #"{"threadId": "mcp:\#(index)", "title": "a", "status": "\#(thread.status)", "waitingForInput": false}"#
+        }
+        let fragments = expected.indices.map { launched($0) }
+        let states = try t3(["threads": "[\(threads.joined(separator: ","))]"]).states(of: fragments)
+        for (fragment, thread) in zip(fragments, expected) {
+            #expect(states[fragment.id] == thread.report, "\(thread.status)")
+        }
+        #expect(log == "thread list --json --project=\(folder.path)\n")
+    }
+
+    @Test func aQuestionNeedsYouAndAThreadNotListedSaysNothing() throws {
+        let asking = #"[{"threadId": "mcp:1", "title": "a", "status": "running", "waitingForInput": true}]"#
+        let fragments = [launched(1), launched(2)]
+        let states = try t3(["threads": asking]).states(of: fragments)
+        #expect(states == [fragments[0].id: Report(.needsYou, because: "waiting for your answer")])
+    }
+
+    @Test func aClosedT3CodeSaysNothingAboutItsThreads() throws {
+        let t3 = try t3(["list-fails": "No running T3 Code server"])
+        #expect(try t3.states(of: [launched(1)]).isEmpty)
+        #expect(try t3.titles(of: [launched(1)]).isEmpty)
+    }
+
+    @Test func aThreadsTitleNamesOnlyAFragmentWithNone() throws {
+        let threads = """
+            [{"threadId": "mcp:1", "title": "Stamp errand", "status": "running"},
+             {"threadId": "mcp:2", "title": "buy stamps", "status": "running"},
+             {"threadId": "mcp:3", "title": "buy a very…", "status": "running"},
+             {"threadId": "mcp:4", "title": "Renamed there", "status": "running"},
+             {"threadId": "mcp:5", "title": "Fix login bug", "status": "running"}]
+            """
+        let fragments = [
+            launched(1), launched(2), launched(3, "buy a very long roll of stamps"), launched(4, title: "Mine"),
+            launched(5, "Fix login bug in the app"),
+        ]
+        #expect(
+            try t3(["threads": threads]).titles(of: fragments) == [
+                fragments[0].id: "Stamp errand", fragments[4].id: "Fix login bug",
+            ])
     }
 }
 
