@@ -114,7 +114,8 @@ struct ListView: View {
     private var footer: [String] {
         if model.isTitling { return ["type a title", "↩ save", "esc cancel"] }
         return [
-            "↑↓ move", "↩ open", "⌘1–9 jump", "⌘T title", "⌘N new", "⌘D trash", "⌘, actions",
+            "↑↓ move", "↩ open", "⌘1–9 jump", "⌘T title", "⌘N new",
+            model.selectedIsWorking ? "⌘D once done" : "⌘D trash", "⌘, actions",
             model.listFilter.isEmpty ? "esc close" : "esc clear",
         ]
     }
