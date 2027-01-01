@@ -7,7 +7,7 @@
 <meta name="description" content="Press a hotkey, type or dictate a thought, and it becomes a Markdown note or starts a Claude Code session.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="Fragments">
-<meta property="og:description" content="Novel work will always exist, even in a world of loops, goals and factories. Fragments is the fastest way to start it.">
+<meta property="og:description" content="The fastest way to get new work where it needs to go.">
 <meta property="og:image" content="https://fragments.run/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -33,6 +33,11 @@
   --sel: #c7d4ed;
   --caret: #007aff;
   --code: #ebecea;
+  --term: #1b1c1e;
+  --term-ink: #e9eae8;
+  --term-hint: #9a9da0;
+  --needs: #ff9500;
+  --working: #34c759;
   --show-l: inline;
   --show-d: none;
   --brand: "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
@@ -44,7 +49,7 @@
   :root:not([data-theme="light"]) {
     --wall: #161718; --ground: #222325; --ink: #f4f5f3; --hint: #9c9fa2; --hairline: #36383a; --frame: #303234;
     --panel: #323232; --panel-ink: #f2f2f2; --panel-hint: #98989d; --panel-line: #444446; --sel: #284665; --caret: #0a84ff;
-    --code: #2a2b2d; --show-l: none; --show-d: inline; color-scheme: dark;
+    --code: #2a2b2d; --term: #131415; --needs: #ff9f0a; --working: #30d158; --show-l: none; --show-d: inline; color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
@@ -58,7 +63,7 @@ a { color: inherit; }
 
 .m { padding: 52px 72px 60px; color: var(--ink); font-family: var(--brand); display: grid; gap: 28px; }
 .m p { margin: 0; }
-.m > *, .stack > * { min-width: 0; max-width: 100%; }
+.m > *, .stack > *, .how > *, .nerds > *, .bit > *, .lit > * { min-width: 0; max-width: 100%; }
 .m .meta code { overflow-wrap: anywhere; }
 .m h1, .m h2, .m h3 { margin: 0; font-weight: 400; text-wrap: balance; }
 .m .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -70,8 +75,6 @@ a { color: inherit; }
 .m .h-m { font-size: 27px; line-height: 1.28; letter-spacing: .01em; }
 .m .sub { font-size: 18px; line-height: 1.6; letter-spacing: .012em; max-width: 34em; }
 .m .sub { text-wrap: pretty; }
-.m .body { font-size: 16.5px; line-height: 1.65; max-width: 36em; }
-.m .muted { color: var(--hint); }
 .m .meta { font-size: 12px; letter-spacing: .07em; color: var(--hint); line-height: 1.7; }
 .m code, .m pre { font-family: var(--mono); font-size: 13px; }
 .m .stack { display: grid; gap: 14px; justify-items: start; }
@@ -82,7 +85,7 @@ a { color: inherit; }
 
 .kc { font-family: var(--sys); display: inline-flex; align-items: center; justify-content: center; min-width: 1.95em; height: 1.95em; padding: 0 .5em; border: 1px solid var(--hairline); border-bottom-width: 2px; border-radius: 5px; font-size: 14px; line-height: 1; background: var(--ground); color: var(--ink); white-space: nowrap; }
 
-.pn { width: 100%; max-width: 560px; aspect-ratio: 680 / 400; background: var(--panel); color: var(--panel-ink); border-radius: 14px; box-shadow: 0 1px 0 var(--panel-line), 0 18px 48px -18px rgba(0,0,0,.28); display: flex; flex-direction: column; padding: 18px 20px 13px; font-family: var(--sys); }
+.pn { width: 100%; max-width: 560px; aspect-ratio: 680 / 400; background: var(--panel); color: var(--panel-ink); border-radius: 14px; box-shadow: 0 1px 0 var(--panel-line), 0 18px 48px -18px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 13px; font-family: var(--sys); }
 .pn-text { flex: 1; font-family: var(--rounded); font-weight: 300; font-size: 19px; line-height: 1.35; }
 .caret { display: inline-block; width: 2px; height: 1.1em; vertical-align: -0.18em; margin-left: 1px; background: var(--caret); animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -98,18 +101,73 @@ a { color: inherit; }
 .rot > span.out { transform: translateY(-105%); opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .rot > span { transition: none; } .caret { animation: none; } }
 
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
-.split > * { min-width: 0; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-.grid3 > *, .grid2 > * { min-width: 0; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 34px 56px; align-items: start; padding-block: 72px 40px; }
+.hero h1 { grid-column: 1 / -1; }
+.shot { position: relative; padding-top: 15px; }
+.shot .kc { position: absolute; top: 0; left: 14px; z-index: 1; box-shadow: 0 4px 10px -6px rgba(0,0,0,.35); }
+.shot .meta { margin-top: 12px; }
+.pn-foot.app { gap: 3px 7px; }
+.pn-foot.app span + span::before { content: "·"; margin-right: 7px; }
+.pn.small .pn-foot.app { font-size: 10px; gap: 3px 6px; }
+.pn.small .pn-foot.app span + span::before { content: none; }
 
-.ba { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr; gap: 0 24px; font-size: 15px; }
-.ba > div { padding: 14px 0; border-top: 1px solid var(--hairline); min-width: 0; }
-.ba .hd { font-size: 12px; letter-spacing: .1em; color: var(--hint); border-top: none; padding-bottom: 4px; }
-.ba .old { color: var(--hint); line-height: 1.6; }
-.ba .new { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.step { display: grid; gap: 12px; align-content: start; grid-row: span 3; grid-template-rows: subgrid; }
-.step .n { font-family: var(--sys); font-size: 13px; color: var(--hint); }
+.ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 32px; font-size: 15px; }
+.ways > div { padding: 16px 0 18px; border-top: 1px solid var(--hairline); }
+.ways .long { color: var(--hint); line-height: 1.6; }
+.ways .short { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+
+.how { display: grid; gap: 28px; }
+.how-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; }
+.how-tabs { display: flex; gap: 22px; }
+.how-tabs button { font: inherit; font-size: 13px; letter-spacing: .05em; color: var(--hint); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+.how-tabs button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 7px; }
+.how-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.seq { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px 28px; }
+.m .seq h3, .m .bit h3 { font-size: 19px; line-height: 1.3; letter-spacing: .01em; }
+.seq .pn { aspect-ratio: auto; min-height: 176px; }
+.term { width: 100%; max-width: 400px; min-height: 176px; background: var(--term); color: var(--term-ink); border-radius: 12px; box-shadow: 0 18px 48px -18px rgba(0,0,0,.4); padding: 21px 16px 12px; display: flex; flex-direction: column; gap: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; }
+.term-bar { display: flex; align-items: center; gap: 12px; font-family: var(--sys); font-size: 11.5px; }
+.term-dots { display: flex; gap: 6px; }
+.term-dots i { width: 9px; height: 9px; border-radius: 50%; background: #4a4c4f; }
+.term-hint { color: var(--term-hint); }
+
+.flow { display: block; width: 100%; height: auto; }
+.flow.tall { display: none; }
+.flow rect, .flow path, .flow circle { fill: none; stroke: var(--hint); stroke-width: 1; }
+.flow polygon { fill: var(--hint); }
+.flow .soon { stroke-dasharray: 4 4; }
+.flow circle.need { fill: var(--needs); stroke: none; }
+.flow circle.work { fill: var(--working); stroke: none; }
+.flow text { font-family: var(--brand); }
+.flow .t { font-size: 14px; fill: var(--ink); }
+.flow .s { font-size: 12px; fill: var(--hint); }
+.flow.tall .t { font-size: 13.5px; }
+.nerds { display: grid; gap: 40px; }
+.nerds[hidden] { display: none; }
+.bit { display: grid; grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1.5fr); gap: 14px 32px; align-items: start; padding: 24px 0 26px; border-top: 1px solid var(--hairline); }
+.bit p { font-size: 15px; line-height: 1.6; max-width: 36em; }
+.bit p + p { margin-top: 10px; }
+.bit b { font-weight: 500; }
+.m .bit code { font-size: 12.5px; }
+.bit .soon, .bit.soon p { color: var(--hint); }
+.lit { display: grid; gap: 8px; }
+.lit .path { font-family: var(--mono); font-size: 12px; color: var(--hint); overflow-wrap: anywhere; }
+.m .lit .file { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--code); font-size: 12.5px; line-height: 1.65; overflow-x: auto; }
+.strip { background: var(--panel); border-radius: 10px; padding: 12px 16px; box-shadow: 0 1px 0 var(--panel-line); font-family: var(--sys); font-size: 11.5px; }
+.lst { aspect-ratio: auto; max-width: none; padding: 10px 10px 11px; gap: 2px; }
+.lst-row { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 6px; font-size: 13.5px; }
+.lst-row.on { background: var(--sel); }
+.lst-row kbd { font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: var(--panel-line); }
+.lst-row svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--panel-hint); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.lst-row span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lst-row small { flex: none; font-size: 11.5px; color: var(--panel-hint); }
+.lst-row.on small { color: var(--panel-ink); }
+.lst-row i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.lst-row i.need { background: var(--needs); }
+.lst-row i.work { background: var(--working); }
+.lst .pn-foot { padding: 12px 8px 0; }
+.blank { height: 84px; border: 1px dashed var(--hint); border-radius: 12px; }
+
 .pn-foot span { border-radius: 4px; transition: background-color .2s, box-shadow .2s, color .2s; }
 @container (max-width: 640px) { .dests { grid-template-columns: 1fr 1fr; } }
 .alert { width: 260px; background: var(--panel); color: var(--panel-ink); border-radius: 12px; padding: 18px 16px 14px; font-family: var(--sys); display: grid; gap: 10px; justify-items: center; text-align: center; box-shadow: 0 16px 40px -16px rgba(0,0,0,.3); }
@@ -123,7 +181,19 @@ a { color: inherit; }
 .ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; counter-reset: s; }
 .ol li { counter-increment: s; display: grid; grid-template-columns: 2em 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid var(--hairline); font-size: 16px; line-height: 1.6; }
 .ol li::before { content: counter(s); font-family: var(--sys); color: var(--hint); font-size: 14px; padding-top: 2px; }
+.inst { margin-right: 356px; }
+.inst .has-pic { position: relative; }
+.inst .alert { position: absolute; left: calc(100% + 96px); top: 14px; }
 
+@container (max-width: 1000px) {
+  .seq { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .seq h3:not(:first-child) { margin-top: 18px; }
+  .flow.wide { display: none; }
+  .flow.tall { display: block; max-width: 344px; }
+  .bit { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 20px 0 22px; }
+  .inst { margin-right: 0; }
+  .inst .alert { position: static; grid-column: 2; margin: 4px 0 6px; }
+}
 @container (max-width: 760px) {
   .m { padding: 32px 22px 40px; gap: 22px; }
   .m .h-xl { font-size: 31px; }
@@ -131,13 +201,17 @@ a { color: inherit; }
   .m .sub { font-size: 16.5px; }
   .m .links { flex-wrap: wrap; gap: 8px 18px; }
   .rot > span { white-space: normal; }
-  .split, .split.w, .grid2, .grid3, .facts, .cheat { grid-template-columns: 1fr; gap: 24px; }
-  .ba { grid-template-columns: 1fr; }
-  .ba .hd:not(:first-child) { display: none; }
-  .ba > div { border-top: none; padding: 4px 0; }
-  .ba > div:nth-child(3n+4) { border-top: 1px solid var(--hairline); padding-top: 14px; }
   .pn-text { font-size: 16px; }
   .alert { width: 100%; max-width: 260px; }
+  .hero { grid-template-columns: 1fr; gap: 26px; padding-block: 40px 12px; }
+  .ways { grid-template-columns: 1fr; }
+  .ways > div { padding: 14px 0 0; }
+  .ways > div:nth-child(even) { border-top: none; padding: 6px 0 16px; }
+  .shot .pn-foot.app { font-size: 10.5px; gap: 3px 8px; }
+  .shot .pn-foot.app span + span::before { content: none; }
+  .nerds { gap: 28px; }
+  .lst-row small { display: none; }
+  .lst-row.on small { display: block; }
 }
 
 .rot-l > span { white-space: normal; }
@@ -147,72 +221,199 @@ body::before { background: var(--ground); }
 .page { container-type: inline-size; max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .page > section + section { border-top: 1px solid var(--hairline); }
 </style>
+<noscript><style>.nerds[hidden] { display: grid; } .how-tabs { display: none; }</style></noscript>
 </head>
 <body>
 <main class="page">
 <section id="s1">
 <div class="m">
-      <div class="top"><span class="lk"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt="">Fragments</span><span class="links"><a href="#s3">How it works</a><a href="#s6">Install</a><a href="https://github.com/nickmeehan/fragments">Source</a><a href="about/">About</a></span></div>
-      <div class="stack" style="padding-block:72px 40px;gap:26px">
-        <div class="stack" style="gap:10px">
-          <h1 class="h-xl" aria-label="Start a Claude Code session, a Cowork task, or a note to self">Start <span class="rot rot-l" data-rotate="" aria-hidden="true"><span class="on">a Claude Code session</span><span>a Cowork task</span><span>a note to self</span><span>a Codex session</span><span>a ChatGPT chat</span><span>a Claude chat</span><span>a Factory droid</span><span>a Cursor agent</span><span>a job for your chief-of-staff agent</span><span>a task for your team's bot</span><span>an issue in your factory's queue</span><span>a Jira ticket</span><span>a Linear issue</span><span>a GitHub issue</span><span>a to-do</span><span>a reminder</span><span>a calendar event</span><span>a Slack message</span><span>an email draft</span><span>a search</span><span>a line in your journal</span></span></h1>
-          
+      <div class="top"><span class="lk"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt="">Fragments</span><span class="links"><a href="https://github.com/nickmeehan/fragments">Source</a><a href="about/">About</a></span></div>
+      <div class="hero">
+        <h1 class="h-xl" aria-label="Start a Claude Code session, a Cowork task, or a note to self">Start <span class="rot rot-l" data-rotate="" aria-hidden="true"><span class="on">a Claude Code session</span><span>a Cowork task</span><span>a note to self</span><span>a Codex session</span><span>a ChatGPT chat</span><span>a Claude chat</span><span>a Factory droid</span><span>a Cursor agent</span><span>a job for your chief-of-staff agent</span><span>a task for your team's bot</span><span>an issue in your factory's queue</span><span>a Jira ticket</span><span>a Linear issue</span><span>a GitHub issue</span><span>a to-do</span><span>a reminder</span><span>a calendar event</span><span>a Slack message</span><span>an email draft</span><span>a search</span><span>a line in your journal</span></span></h1>
+        <div class="stack" style="gap:26px">
+          <p class="sub">The fastest way to get new work where it needs to go.</p>
+          <a class="dl" href="https://github.com/nickmeehan/fragments/releases/latest/download/Fragments.zip" data-count="download_link_click">Download for macOS</a>
+          <p class="meta"><span id="version"></span>macOS 14 or later · free</p>
         </div>
-        <p class="sub">Novel work will always exist, even in a world of loops, goals and factories. Fragments is the fastest way to start it.</p>
-        <a class="dl" href="https://github.com/nickmeehan/fragments/releases/latest/download/Fragments.zip" data-count="download_link_click">Download for macOS</a>
-        <p class="meta"><span id="version"></span>macOS 14 or later · free · source on GitHub</p>
+        <div class="shot"><span class="kc">⌥Space</span><div class="pn" role="img" aria-label="The Fragments panel with a goal typed in. Under it, its hotkeys: keep, Cowork, Rex, all, discard."><div class="pn-text">/goal move billing to the new payments API. Don’t stop until every test passes and you’d ship it on a Friday.<span class="caret"></span></div><div class="pn-foot app"><span><b>⌘↩</b> keep</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div></div>
       </div>
     </div>
 </section>
 <section id="s2">
 <div class="m">
       <h2 class="h-m">The long way and the short way</h2>
-      <div class="ba">
-        <div class="hd">YOU WANT TO</div><div class="hd">FROM ANOTHER APP, TODAY</div><div class="hd">WITH FRAGMENTS</div>
-        <div>Ask Claude Code to fix a bug you just noticed</div><div class="old">Open a terminal, run claude, wait for boot, type your directive</div><div class="new"><span class="kc">⌥Space</span> type <span class="kc">⌘⇧↩</span></div>
-        <div>Hand a research question to Cowork</div><div class="old">Switch to Claude, open Cowork, start a task, type the question</div><div class="new"><span class="kc">⌥Space</span> type <span class="kc">⌘⌥↩</span></div>
-        <div>Jot down something said in a meeting</div><div class="old">Leave the call window, find your notes app, create a blank note, type, and navigate back to your call</div><div class="new"><span class="kc">⌥Space</span> type <span class="kc">⌘↩</span> and you're back in the call</div>
+      <div class="ways">
+        <div>Ask Claude Code to fix a bug you just noticed</div>
+        <div><p class="long">Open a terminal → run claude → wait for boot → type your directive</p><p class="short"><span class="kc">⌥Space</span> type <span class="kc">⌘⇧↩</span></p></div>
+        <div>Hand a research question to Cowork</div>
+        <div><p class="long">Switch to Claude → open Cowork → start a task → type the question</p><p class="short"><span class="kc">⌥Space</span> type <span class="kc">⌘⌥↩</span></p></div>
+        <div>Jot down something said in a meeting</div>
+        <div><p class="long">Leave the call window → find your notes app → create a blank note → type → navigate back to your call</p><p class="short"><span class="kc">⌥Space</span> type <span class="kc">⌘↩</span></p></div>
       </div>
     </div>
 </section>
 <section id="s3">
 <div class="m">
-      <h2 class="h-m">Open, say it, send it</h2>
-      <div class="grid3">
-        <div class="step"><span class="n">1</span><p class="body">Hot key anywhere.</p><div class="pn small" style="aspect-ratio:680/300"><div class="pn-text"><span class="caret"></span></div><div class="pn-foot"><span><b>⌘↩</b> keep</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div></div>
-        <div class="step"><span class="n">2</span><p class="body">Type or dictate a new fragment; Wispr Flow starts automatically if you have it.</p><div class="pn small" style="aspect-ratio:680/300"><div class="pn-text">Rename the billing tables before the migration<span class="caret"></span></div><div class="pn-foot"><span><b>⌘↩</b> keep</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div></div>
-        <div class="step"><span class="n">3</span><p class="body">Another hot key routes your fragment to where it should go.</p></div>
+      <div class="how">
+        <div class="how-head">
+          <h2 class="h-m">How it works</h2>
+          <div class="how-tabs" role="group" aria-label="Who it's explained for"><button type="button" data-view="all" aria-pressed="true">For everyone</button><button type="button" data-view="nerds" aria-pressed="false">For nerds</button></div>
+        </div>
+        <div data-panel="all">
+          <div class="seq">
+            <h3>Open</h3>
+            <div class="shot"><span class="kc">⌥Space</span><div class="pn small" role="img" aria-label="The Fragments panel, empty."><div class="pn-text"><span class="caret"></span></div><div class="pn-foot app"><span><b>⌘↩</b> keep</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div></div>
+            <h3>Say it</h3>
+            <div class="shot"><div class="pn small" role="img" aria-label="The panel with a goal typed in."><div class="pn-text">/goal move billing to the new payments API. Don’t stop until every test passes and you’d ship it on a Friday.<span class="caret"></span></div><div class="pn-foot app"><span><b>⌘↩</b> keep</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div><p class="meta">Wispr Flow starts automatically if you have it.</p></div>
+            <h3>Send it</h3>
+            <div class="shot"><span class="kc">⌘⇧↩</span><div class="term" role="img" aria-label="A Rex terminal where Claude Code has started with the goal as its first message."><div class="term-bar"><span class="term-dots"><i></i><i></i><i></i></span><span class="term-hint">Rex</span></div><div><span class="term-hint">✻ Claude Code</span><br>&gt; /goal move billing to the new payments API. Don’t stop until every test passes and you’d ship it on a Friday.</div></div></div>
+          </div>
+        </div>
+        <div data-panel="nerds" class="nerds" hidden>
+          <svg class="flow wide" viewBox="0 0 1036 308" role="img" aria-label="Dictation feeds the panel. A hotkey sends each fragment to one of many actions. Each action reports back to one list: needs you, working or done. A model that picks the action, and your own UI on the same reports, are not built yet.">
+<rect x="1" y="117" width="173" height="72" rx="8"/><text class="t" x="16" y="149">Dictation</text><text class="s" x="16" y="169">Wispr Flow, or your own</text>
+<path d="M174 153H223"/><polygon points="230,153 222,149 222,157"/><text class="s" x="199" y="143" text-anchor="middle">text</text>
+<rect x="230" y="105" width="180" height="96" rx="8"/><text class="t" x="246" y="149">The panel</text><text class="s" x="246" y="169">⌥Space, type or talk</text>
+<path d="M410 153H536M536 60V246"/><text class="t" x="473" y="143" text-anchor="middle">Routing</text><text class="s" x="473" y="172" text-anchor="middle">a hotkey picks</text>
+<rect class="soon" x="417" y="181" width="112" height="24" rx="12"/><text class="s" x="473" y="197" text-anchor="middle">or a model · soon</text>
+<text class="t" x="612" y="24">Actions</text>
+<path d="M536 60H605"/><polygon points="612,60 604,56 604,64"/>
+<rect x="612" y="36" width="160" height="48" rx="8"/><text class="t" x="628" y="57">Keep</text><text class="s" x="628" y="73">note</text>
+<path d="M772 60H796"/>
+<path d="M536 122H605"/><polygon points="612,122 604,118 604,126"/>
+<rect x="612" y="98" width="160" height="48" rx="8"/><text class="t" x="628" y="119">Cowork</text><text class="s" x="628" y="135">task</text>
+<path d="M772 122H796"/>
+<path d="M536 184H605"/><polygon points="612,184 604,180 604,188"/>
+<rect x="612" y="160" width="160" height="48" rx="8"/><text class="t" x="628" y="181">Rex</text><text class="s" x="628" y="197">Claude Code session</text>
+<path d="M772 184H796"/>
+<path d="M536 246H605"/><polygon points="612,246 604,242 604,250"/>
+<rect x="612" y="222" width="160" height="48" rx="8"/><text class="t" x="628" y="243">Your own</text><text class="s" x="628" y="259">one Swift file</text>
+<path d="M772 246H796"/>
+<path d="M796 60V246M796 153H869"/><polygon points="876,153 868,149 868,157"/><text class="s" x="832" y="143" text-anchor="middle">reports</text>
+<rect x="876" y="87" width="159" height="132" rx="8"/><text class="t" x="892" y="114">The list</text>
+<circle class="need" cx="895" cy="138" r="3.5"/><text class="t" x="906" y="142">needs you</text>
+<circle class="work" cx="895" cy="162" r="3.5"/><text class="s" x="906" y="166">working</text><text class="s" x="906" y="190">done</text>
+<path class="soon" d="M832 153V281H869"/><polygon points="876,281 868,277 868,285"/>
+<rect class="soon" x="876" y="256" width="159" height="50" rx="8"/><text class="t" x="892" y="278">Your own UI</text><text class="s" x="892" y="295">coming soon</text>
+</svg>
+          <svg class="flow tall" viewBox="0 0 344 562" role="img" aria-label="Dictation feeds the panel. A hotkey sends each fragment to one of many actions. Each action reports back to one list: needs you, working or done. A model that picks the action, and your own UI on the same reports, are not built yet.">
+<rect x="62" y="1" width="220" height="54" rx="8"/><text class="t" x="78" y="24">Dictation</text><text class="s" x="78" y="42">Wispr Flow, or your own</text>
+<path d="M172 55V80"/><polygon points="172,87 168,79 176,79"/><text class="s" x="182" y="75">text</text>
+<rect x="62" y="87" width="220" height="54" rx="8"/><text class="t" x="78" y="110">The panel</text><text class="s" x="78" y="128">⌥Space, type or talk</text>
+<path d="M172 141V223M40 223H304"/><text class="t" x="182" y="162">Routing</text><text class="s" x="182" y="178">a hotkey picks</text>
+<rect class="soon" x="182" y="186" width="110" height="22" rx="11"/><text class="s" x="237" y="201" text-anchor="middle">or a model · soon</text>
+<text class="t" x="1" y="212">Actions</text>
+<path d="M40 223V240"/><polygon points="40,247 36,239 44,239"/>
+<rect x="1" y="247" width="78" height="54" rx="8"/><text class="t" x="40" y="270" text-anchor="middle">Keep</text><text class="s" x="40" y="288" text-anchor="middle">note</text>
+<path d="M40 301V323"/>
+<path d="M128 223V240"/><polygon points="128,247 124,239 132,239"/>
+<rect x="89" y="247" width="78" height="54" rx="8"/><text class="t" x="128" y="270" text-anchor="middle">Cowork</text><text class="s" x="128" y="288" text-anchor="middle">task</text>
+<path d="M128 301V323"/>
+<path d="M216 223V240"/><polygon points="216,247 212,239 220,239"/>
+<rect x="177" y="247" width="78" height="54" rx="8"/><text class="t" x="216" y="270" text-anchor="middle">Rex</text><text class="s" x="216" y="288" text-anchor="middle">Claude Code</text>
+<path d="M216 301V323"/>
+<path d="M304 223V240"/><polygon points="304,247 300,239 308,239"/>
+<rect x="265" y="247" width="78" height="54" rx="8"/><text class="t" x="304" y="270" text-anchor="middle">Your own</text><text class="s" x="304" y="288" text-anchor="middle">a Swift file</text>
+<path d="M304 301V323"/>
+<path d="M40 323H304M172 323V362"/><polygon points="172,369 168,361 176,361"/><text class="s" x="182" y="350">reports</text>
+<rect x="62" y="369" width="220" height="112" rx="8"/><text class="t" x="78" y="393">The list</text>
+<circle class="need" cx="81" cy="414" r="3.5"/><text class="t" x="92" y="418">needs you</text>
+<circle class="work" cx="81" cy="436" r="3.5"/><text class="s" x="92" y="440">working</text><text class="s" x="92" y="462">done</text>
+<path class="soon" d="M304 323H330V534H289"/><polygon points="282,534 290,530 290,538"/>
+<rect class="soon" x="62" y="507" width="220" height="54" rx="8"/><text class="t" x="78" y="530">Your own UI</text><text class="s" x="78" y="548">coming soon</text>
+</svg>
+          <div>
+            <section class="bit">
+              <h3>Dictation</h3>
+              <div><p>Fragments starts a dictation tool as the panel opens. It does no transcribing itself.</p><p>Wispr Flow is the default, if you have it. To use another tool, add one Swift file to <code>~/.fragments/dictation/</code>. Choose which tool starts, or none, with <span class="sys">⌘,</span> in the list.</p></div>
+              <div class="lit"><p class="path">~/.fragments/dictation/Murmur.swift</p><pre class="file">import Foundation
+import FragmentsAction
+
+@main
+struct Murmur: DictationTool {
+    static let name = "Murmur"
+
+    func start() throws {
+        try openInBackground(
+            URL(string: "murmur://listen")!)
+    }
+}</pre></div>
+            </section>
+            <section class="bit">
+              <h3>The panel</h3>
+              <div><p>One text box. What you type or say becomes a fragment: a Markdown file in <code>~/.fragments</code>.</p><p>Three hotkeys work from any app: <span class="sys">⌥Space</span> opens the panel with dictation, <span class="sys">⌃⌥Space</span> opens it without, and <span class="sys">⌥⇧Space</span> opens the list. Change them, and the folder, in Settings.</p></div>
+              <div class="lit"><p class="path">~/.fragments/20261106-224512-3f9a.md</p><pre class="file">---
+id: 20261106-224512-3f9a
+created: 2026-11-06T22:45:12Z
+action: rex
+session: session:01b7e2c4-5d1f-7c3a-9e6b-2f4a8d0c1e57
+folder: /Users/you/Code/billing
+---
+
+/goal move billing to the new
+payments API. Don’t stop until
+every test passes and you’d ship
+it on a Friday.</pre></div>
+            </section>
+            <section class="bit">
+              <h3>Routing</h3>
+              <div><p>You pick where a fragment goes. Each action has a hotkey, any key held with <span class="sys">⌘</span>, and pressing it in the panel sends the fragment there. <span class="sys">⌘K</span> lists the actions that are on.</p><p>An action's file sets its hotkey. To change one, press <span class="sys">⌘,</span> in the list, then <span class="sys">r</span> on the action.</p><p class="soon"><b>In the works:</b> a model that reads the fragment and picks the action.</p></div>
+              <div class="lit"><div class="strip pn-foot app" role="img" aria-label="The panel's hotkeys with one more action added: keep, Cowork, Rex, Search, all, discard."><span><b>⌘↩</b> keep</span><span><b>⌘⌥↩</b> Cowork</span><span><b>⌘⇧↩</b> Rex</span><span><b>⌘S</b> Search</span><span><b>⌘K</b> all</span><span><b>esc</b> discard</span></div></div>
+            </section>
+            <section class="bit">
+              <h3>Actions</h3>
+              <div><p>What happens to the fragment. There are three kinds. Open hands it to another app by link. Run does one thing and finishes. Launch starts something you come back to, like a session.</p><p>To add an action, put one Swift file in <code>~/.fragments/actions/</code>. Fragments compiles it and runs it as its own program, so a crash stays in the action. Each <code>@Setting</code> in the file becomes a row in the action's settings. Keep is built in. Cowork and Rex come with the app as actions, written the same way.</p></div>
+              <div class="lit"><p class="path">~/.fragments/actions/Search.swift</p><pre class="file">import Foundation
+import FragmentsAction
+
+@main
+struct Search: OpenAction {
+    static let name = "Search"
+    static let chord: Chord = "cmd+s"
+
+    func link(for fragment: Fragment) throws -> URL {
+        URL(string: "https://duckduckgo.com/?q="
+            + fragment.text.queryEscaped)!
+    }
+}</pre></div>
+            </section>
+            <section class="bit">
+              <h3>The list</h3>
+              <div><p>Everything you've sent, with what needs you marked. <span class="sys">↩</span> on a row takes you back to what it started, or opens the note.</p><p>A Launch action can report where each of its fragments stands: working, needs you or done. Add <code>ReportsState</code> and Fragments asks it every half minute. Add <code>WatchesState</code> and the action tells Fragments as things change. Rex does that, from its event stream.</p></div>
+              <div class="lit"><div class="pn lst" role="img" aria-label="The list with four fragments. The first is asking permission, the second is working, and the other two were sent earlier.">
+                <div class="lst-row on"><kbd>⌘1</kbd><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3.5" width="14" height="11" rx="2"/><path d="M5 7.5l2 1.5-2 1.5M9 10.5h3"/></svg><span>/goal move billing to the new payments API. Don’t stop until every test passes and you’d ship it on a Friday.</span><small>asking permission</small><i class="need"></i></div>
+                <div class="lst-row"><kbd>⌘2</kbd><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3.5" width="14" height="11" rx="2"/><path d="M5 7.5l2 1.5-2 1.5M9 10.5h3"/></svg><span>Fix the flaky login test</span><i class="work"></i></div>
+                <div class="lst-row"><kbd>⌘3</kbd><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/><path d="M13.5 7h2v5.5h-1.5v2l-2.5-2h-3"/></svg><span>Compare our pricing page with three rivals</span><small>2 hours ago</small></div>
+                <div class="lst-row"><kbd>⌘4</kbd><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M6.5 8.5h5M6.5 11.5h5"/></svg><span>Ask Dana about the Q3 numbers</span><small>yesterday</small></div>
+                <div class="pn-foot app"><span>↑↓ move</span><span>↩ open</span><span>⌘1–9 jump</span><span>⌘T title</span><span>⌘N new</span><span>⌘D trash</span><span>⌘, actions</span><span>esc close</span></div>
+              </div></div>
+            </section>
+            <section class="bit soon">
+              <h3>Your own UI</h3>
+              <div><p><b>Coming soon:</b> the list of what needs you will always be there. You'll also be able to build your own view from the same data the app uses, and Fragments will compile it the first time you open it.</p></div>
+              <div class="lit" aria-hidden="true"><div class="blank"></div></div>
+            </section>
+          </div>
+        </div>
       </div>
-    </div>
-</section>
-<section id="s4">
-<div class="m">
-      <div class="stack" style="gap:12px"><h2 class="h-m">Tools for everything</h2><p class="body muted">Fragments allows you to fully customize how you start whatever work you need to do.</p></div>
-      <a class="dl" href="actions/" style="background:none;padding-left:0">How actions work</a>
     </div>
 </section>
 <section id="s6">
 <div class="m">
       <h2 class="h-m">Install in a minute</h2>
-      <div class="split" style="align-items:start">
-        <ol class="ol">
-          <li><span>Download, unzip, and drag Fragments to Applications.</span></li>
-          <li><span>Open it. macOS says it can't verify the app, because it isn't notarized yet. Click Done.</span></li>
-          <li><span>Open System Settings → Privacy &amp; Security, scroll to Security, and click <b style="font-weight:500">Open Anyway</b>.</span></li>
-          <li><span>Open Fragments again. It lives in the menu bar; press <span class="sys">⌥</span>Space to try it.</span></li>
-          <li><span>For Claude Code, Cowork or your own actions, install the Command Line Tools once: <code>xcode-select --install</code>. Notes work without them.</span></li>
-        </ol>
-        <div class="stack" style="justify-items:center;gap:12px">
-          <div class="alert"><span class="ic"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt=""></span><b>“Fragments” Not Opened</b><p>Apple could not verify “Fragments” is free of malware that may harm your Mac or compromise your privacy.</p><div class="bt"><span class="p">Done</span><span>Move to Trash</span></div></div>
-          <p class="meta">What you'll see at step 2</p>
-        </div>
-      </div>
-      <p class="meta">Prefer Terminal? <code>xattr -d com.apple.quarantine /Applications/Fragments.app</code> does steps 2 and 3. Or build it from source.</p>
+      <ol class="ol inst">
+        <li><span>Download, unzip, and drag Fragments to Applications.</span></li>
+        <li class="has-pic"><span>Open it. macOS says it can't verify the app, because it isn't notarized yet. Click Done.</span><div class="alert" role="img" aria-label="The macOS dialog: “Fragments” Not Opened. Its buttons are Done and Move to Trash."><span class="ic"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt=""></span><b>“Fragments” Not Opened</b><p>Apple could not verify “Fragments” is free of malware that may harm your Mac or compromise your privacy.</p><div class="bt"><span class="p">Done</span><span>Move to Trash</span></div></div></li>
+        <li><span>Open System Settings → Privacy &amp; Security, scroll to Security, and click <b style="font-weight:500">Open Anyway</b>.</span></li>
+        <li><span>Open Fragments again. It lives in the menu bar; press <span class="sys">⌥</span>Space to try it.</span></li>
+        <li><span>For Claude Code, Cowork or your own actions, install the Command Line Tools once: <code>xcode-select --install</code>. Notes work without them.</span></li>
+      </ol>
+      <p class="meta">Prefer Terminal? <code>xattr -d com.apple.quarantine /Applications/Fragments.app</code> does steps 2 and 3.</p>
     </div>
 </section>
 <section id="s7">
 <div class="m" style="padding-block:34px">
-      <div class="top"><span class="lk"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt="">Fragments</span><span class="links"><a href="#s3">How it works</a><a href="#s6">Install</a><a href="https://github.com/nickmeehan/fragments">Source</a><a href="about/">About</a><a href="privacy/">Privacy</a><a href="terms/">Terms</a></span></div>
+      <div class="top"><span class="lk"><img class="mk-l" src="mark-on-wash.svg" alt=""><img class="mk-d" src="mark-on-sumi.svg" alt="">Fragments</span><span class="links"><a href="privacy/">Privacy</a><a href="terms/">Terms</a></span></div>
     </div>
 </section>
 </main>
@@ -229,6 +430,13 @@ body::before { background: var(--ground); }
       next.classList.remove('out'); next.classList.add('on');
       setTimeout(function () { cur.classList.remove('out'); }, 560);
     }, 2400);
+  });
+  var views = document.querySelectorAll('[data-view]'), panels = document.querySelectorAll('[data-panel]');
+  views.forEach(function (view) {
+    view.addEventListener('click', function () {
+      views.forEach(function (v) { v.setAttribute('aria-pressed', String(v === view)); });
+      panels.forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== view.getAttribute('data-view'); });
+    });
   });
 })();
 fetch('https://api.github.com/repos/nickmeehan/fragments/releases/latest')
